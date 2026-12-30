@@ -20,17 +20,13 @@ from .const import DEFAULT_ALLOWLIST, DEFAULT_SNOOZE_HOURS, DEFAULT_TTL_HOURS, D
 def _options_schema() -> vol.Schema:
     return vol.Schema(
         {
-            vol.Optional("hermes_base_url", default=""): selector.TextSelector(
-                selector.TextSelectorConfig(placeholder="http://homeassistant.local:9119")
-            ),
+            vol.Optional("hermes_base_url", default=""): selector.TextSelector(),
             vol.Optional("hermes_api_key", default=""): selector.TextSelector(
                 selector.TextSelectorConfig(type=selector.TextSelectorType.PASSWORD)
             ),
             vol.Optional("hermes_model", default="local"): selector.TextSelector(),
             vol.Optional("hermes_verify_ssl", default=False): selector.BooleanSelector(),
-            vol.Optional("hermes_webapp_url", default=""): selector.TextSelector(
-                selector.TextSelectorConfig(placeholder="http://homeassistant.local:9119/webapp/")
-            ),
+            vol.Optional("hermes_webapp_url", default=""): selector.TextSelector(),
             vol.Optional("farm_context", default=""): selector.TextSelector(
                 selector.TextSelectorConfig(multiline=True)
             ),

@@ -26,7 +26,7 @@
 
   // ---------- state ----------
   const S = {
-    policy: { critical: "dialog", warning: "toast", info: "toast" },
+    policy: { popup_critical: "dialog", popup_warning: "toast", popup_info: "toast" },
     isAdmin: false,
     webappUrl: "",
     shown: new Set(),        // `${id}:${updated_at}` — 同一版不重複打擾
@@ -391,7 +391,7 @@
   }
 
   function routeByPolicy(item, detail) {
-    const pol = S.policy[item.severity] || "off";
+    const pol = S.policy["popup_" + item.severity] || S.policy[item.severity] || "off";
     if (pol === "dialog") {
       if (userIsTyping()) { setTimeout(() => { if (!userIsTyping()) openDialog(item, detail); }, 10000); return; }
       openDialog(item, detail);

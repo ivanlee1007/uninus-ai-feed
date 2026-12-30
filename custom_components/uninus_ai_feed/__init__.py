@@ -56,25 +56,6 @@ _LOGGER = logging.getLogger(__name__)
 
 PLATFORMS = [Platform.SENSOR, Platform.BINARY_SENSOR]
 
-CONFIG_SCHEMA = vol.Schema(
-    {
-        vol.Optional("hermes_base_url"): str,
-        vol.Optional("hermes_api_key"): str,
-        vol.Optional("hermes_model"): str,
-        vol.Optional("hermes_verify_ssl"): bool,
-        vol.Optional("hermes_webapp_url"): str,
-        vol.Optional("farm_context"): str,
-        vol.Optional("popup_critical"): vol.In(("dialog", "toast", "off")),
-        vol.Optional("popup_warning"): vol.In(("dialog", "toast", "off")),
-        vol.Optional("popup_info"): vol.In(("dialog", "toast", "off")),
-        vol.Optional("reopen_on_load"): bool,
-        vol.Optional("device_allowlist"): str,
-        vol.Optional("mirror_enabled"): bool,
-        vol.Optional("ttl_hours"): vol.All(vol.Coerce(float), vol.Range(min=1, max=720)),
-        vol.Optional("snooze_default_hours"): vol.All(vol.Coerce(int), vol.In((1, 2, 8))),
-    }
-)
-
 SVC_POST_SCHEMA = vol.Schema(
     {
         vol.Required("title"): str,

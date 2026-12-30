@@ -59,6 +59,10 @@ class UninusAiCriticalSensor(_FeedBinaryBase):
     _attr_name = "緊急訊息"
     _attr_icon = "mdi:alert-octagon-outline"
 
+    def __init__(self, hass: HomeAssistant, entry: ConfigEntry) -> None:
+        super().__init__(hass, entry)
+        self.entity_id = "binary_sensor.uninus_ai_feed_critical"
+
     @property
     def unique_id(self) -> str:
         return f"{self._entry_id}-critical"
@@ -70,6 +74,10 @@ class UninusAiCriticalSensor(_FeedBinaryBase):
 class UninusAiFeedAnySensor(_FeedBinaryBase):
     _attr_name = "任何未結訊息"
     _attr_icon = "mdi:inbox-arrow-down"
+
+    def __init__(self, hass: HomeAssistant, entry: ConfigEntry) -> None:
+        super().__init__(hass, entry)
+        self.entity_id = "binary_sensor.uninus_ai_feed_any"
 
     @property
     def unique_id(self) -> str:

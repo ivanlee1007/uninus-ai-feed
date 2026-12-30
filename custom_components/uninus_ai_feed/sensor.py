@@ -29,6 +29,7 @@ class UninusAiFeedSensor(SensorEntity):
         self._hass = hass
         self._entry_id = entry.entry_id
         self._unsub = None
+        self.entity_id = "sensor.uninus_ai_feed_active"
 
     @property
     def unique_id(self) -> str:

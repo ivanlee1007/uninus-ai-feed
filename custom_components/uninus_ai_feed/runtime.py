@@ -68,8 +68,10 @@ def get_allowlist(opts: dict) -> list[str]:
     return parts or list(DEFAULT_ALLOWLIST)
 
 
-async def actor_name(hass: HomeAssistant, context: Optional[dict] = None) -> str:
-    uid = (context or {}).get("user_id")
+async def actor_name(hass: HomeAssistant, context=None) -> str:
+    uid = getattr(context, "user_id", None)
+    if uid is None and isinstance(context, dict):
+        uid = context.get("user_id")
     if uid:
         try:
             user = await hass.auth.async_get_user(uid)
