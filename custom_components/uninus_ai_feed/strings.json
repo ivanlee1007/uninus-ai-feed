@@ -1,0 +1,30 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "UNiNUS AI Feed",
+        "description": "AI 診斷 feed：設定 Hermes 端點、彈窗政策、設備控制白名單與鏡像橋。之後可隨時在選項頁修改。"
+      }
+    },
+    "abort": {
+      "single_instance_allowed": "已有一個 UNiNUS AI Feed 設定（單實例設計）。"
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "UNiNUS AI Feed 選項",
+        "description": "修改設定後會重新載入整合。"
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "ai_diagnostic_feed": { "name": "AI 診斷 feed" }
+    },
+    "binary_sensor": {
+      "critical_message": { "name": "緊急訊息" },
+      "any_unresolved_message": { "name": "任何未結訊息" }
+    }
+  }
+}

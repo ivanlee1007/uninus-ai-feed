@@ -1,0 +1,36 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "UNiNUS AI Feed",
+        "description": "AI diagnostic feed: set the Hermes endpoint, popup policy, device-control allowlist and mirror bridge. Change anytime under Options."
+      }
+    },
+    "abort": {
+      "single_instance_allowed": "An UNiNUS AI Feed entry already exists (single-instance design)."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "UNiNUS AI Feed options",
+        "description": "Changing options reloads the integration."
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "ai_diagnostic_feed": {
+        "name": "AI diagnostic feed"
+      }
+    },
+    "binary_sensor": {
+      "critical_message": {
+        "name": "Critical message"
+      },
+      "any_unresolved_message": {
+        "name": "Any unresolved message"
+      }
+    }
+  }
+}

@@ -1,0 +1,100 @@
+"""Constants for the UNiNUS AI Feed integration."""
+from __future__ import annotations
+
+DOMAIN = "uninus_ai_feed"
+VERSION = "0.1.0"
+
+# --- platforms / static assets ---
+STATIC_URL_PATH = "/uninus_ai_feed"
+NOTIFY_MODULE = "uninus_ai_feed_notify.js"
+CARD_FILE = "uninus_ai_feed_card.js"
+CARD_ELEMENT = "uninus-ai-feed-card"
+
+# --- services ---
+SVC_POST_MESSAGE = "post_message"
+SVC_ACKNOWLEDGE = "acknowledge"
+SVC_SNOOZE = "snooze"
+SVC_RESTORE = "restore"
+SVC_CLEAR = "clear"
+SVC_REQUEST_AI = "request_ai"
+
+# --- websocket commands ---
+WS_LIST = "uninus_ai_feed/list"
+WS_SNAPSHOT = "uninus_ai_feed/snapshot"
+WS_EXECUTE_ACTION = "uninus_ai_feed/execute_action"
+WS_START_CHAT = "uninus_ai_feed/start_chat"
+
+# --- events ---
+EVENT_ITEM = "uninus_ai_feed_event"          # op + item summary (module/card refresh)
+EVENT_REQUEST = "uninus_ai_feed_request"     # request status changes
+
+# --- storage ---
+STORAGE_KEY = f"{DOMAIN}_feed"
+STORAGE_VERSION = 1
+ACTIVE_CAP = 200        # max retained active items (ring buffer)
+ARCHIVE_CAP = 500       # max retained acknowledged/cleared/expired items
+PRUNE_INTERVAL_SEC = 900
+
+# --- enums ---
+SEVERITIES = ("info", "warning", "critical")
+SEVERITY_LABELS = {"info": "資訊", "warning": "警告", "critical": "緊急"}
+CATEGORIES = ("irrigation", "climate", "device", "pest", "insight", "system")
+ACTION_KINDS = ("feedback", "ack", "actuate", "link", "snooze")
+STATUSES = ("active", "snoozed", "acknowledged", "cleared", "expired")
+SOURCES = ("agent", "cron", "automation", "manual")
+REQUEST_STATUSES = ("queued", "processing", "done", "failed")
+
+# --- defaults ---
+DEFAULT_TTL_HOURS = 72
+DEFAULT_SNOOZE_HOURS = 1
+SNOOZE_CHOICES = (1, 2, 8)
+POPUP_POLICY_DEFAULTS = {"critical": "dialog", "warning": "toast", "info": "toast"}
+DEFAULT_ALLOWLIST = [
+    "switch.turn_on",
+    "switch.turn_off",
+    "fan.turn_on",
+    "fan.turn_off",
+    "fan.set_preset_mode",
+    "fan.set_percentage",
+]
+
+# --- hardcoded denylist prefixes (never exposable as AI-proposed actuation) ---
+DENYLIST_PREFIXES = (
+    "homeassistant.",
+    "hassio.",
+    "supervisor.",
+    "recorder.",
+    "update.",
+    "shell_command.",
+    "python_script.",
+    "system_log.",
+    "persistent_notification.",
+    "lovelace.",
+    "config.",
+    "frontend.",
+    "history.",
+    "logbook.",
+    "search.",
+    "stream.",
+    "ffmpeg.",
+    "tts.",
+    "meter.",
+    "water_heater.",  # safety-critical heating; extend per site policy
+    "climate.set_humidity",  # fine-grained climate writes stay out by default
+)
+
+# --- validation caps ---
+CAP_TITLE = 200
+CAP_BODY = 8000
+CAP_LABEL = 60
+CAP_ENTITY_REFS = 10
+CAP_ACTIONS = 8
+CAP_HISTORY = 20
+CAP_PROMPT = 4000
+
+# --- persistent notification ---
+NOTIF_ID_PREFIX = f"{DOMAIN}_"
+
+# --- mirror bridge (soft dependency on ha_notification_center) ---
+MIRROR_DOMAIN = "ha_notification_center"
+MIRROR_PUSH_SERVICE = "push_notification"

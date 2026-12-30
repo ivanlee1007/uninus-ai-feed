@@ -1,0 +1,13 @@
+{
+  "domain": "uninus_ai_feed",
+  "name": "UNiNUS AI Feed",
+  "codeowners": ["@ivanlee1007"],
+  "config_flow": true,
+  "dependencies": ["frontend", "http", "persistent_notification"],
+  "documentation": "https://github.com/ivanlee1007/uninus-ai-feed",
+  "integration_type": "service",
+  "iot_class": "local_push",
+  "issue_tracker": "https://github.com/ivanlee1007/uninus-ai-feed/issues",
+  "requirements": [],
+  "version": "0.1.0"
+}

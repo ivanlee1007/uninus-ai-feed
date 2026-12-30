@@ -1,0 +1,321 @@
+"""Feed storage: HA Store-backed ring buffer with dedupe-key upsert semantics."""
+from __future__ import annotations
+
+import logging
+import uuid
+from datetime import datetime, timedelta
+from typing import Optional
+
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers import storage as hass_storage
+from homeassistant.util import dt as dt_util
+
+from .const import (
+    ARCHIVE_CAP,
+    DEFAULT_TTL_HOURS,
+    STORAGE_KEY,
+    STORAGE_VERSION,
+)
+from .validation import is_expired
+
+_LOGGER = logging.getLogger(__name__)
+
+
+def _new_id() -> str:
+    # Time-ordered unique id (ULID-like: timestamp base32 + random suffix).
+    ts = format(int(datetime.now().timestamp() * 1000), "x")
+    return f"{ts}-{uuid.uuid4().hex[:10]}"
+
+
+class FeedStore:
+    """Owns all feed items (messages + requests). Pure state; events are fired
+    by the service layer so callers control fan-out."""
+
+    def __init__(self, hass: HomeAssistant) -> None:
+        self.hass = hass
+        self._store = hass_storage.Store(hass, STORAGE_VERSION, STORAGE_KEY)
+        self.items: dict[str, dict] = {}
+        self._loaded = False
+
+    # ---------- persistence ----------
+
+    async def async_load(self) -> None:
+        data = await self._store.async_load() or {}
+        raw = data.get("items") or []
+        self.items = {i["id"]: i for i in raw if isinstance(i, dict) and "id" in i}
+        self._loaded = True
+        _LOGGER.debug("Loaded %d feed items", len(self.items))
+
+    async def async_save(self) -> None:
+        await self._store.async_save({"items": list(self.items.values())})
+
+    # ---------- helpers ----------
+
+    def get(self, item_id: str) -> Optional[dict]:
+        return self.items.get(item_id)
+
+    def find_by_dedupe(self, dedupe_key: str) -> Optional[dict]:
+        if not dedupe_key:
+            return None
+        for it in self.items.values():
+            if it.get("dedupe_key") == dedupe_key and it.get("status") in ("active", "snoozed"):
+                return it
+        return None
+
+    def list_items(
+        self,
+        severity: Optional[str] = None,
+        category: Optional[str] = None,
+        status: Optional[str] = None,
+        include_requests: bool = False,
+        limit: Optional[int] = None,
+    ) -> list[dict]:
+        out = []
+        for it in self.items.values():
+            if not include_requests and it.get("type") == "request":
+                continue
+            if severity and it.get("severity") != severity:
+                continue
+            if category and it.get("category") != category:
+                continue
+            if status and it.get("status") != status:
+                continue
+            out.append(it)
+        out.sort(key=lambda i: (i.get("severity_rank", 9), -(  # severity first
+            _ts(i.get("updated_at")))))
+        if limit:
+            out = out[:limit]
+        return out
+
+    def counts(self) -> dict:
+        c = {"active": 0, "by_severity": {}, "by_category": {}, "acknowledged": 0,
+             "snoozed": 0, "requests_queued": 0, "last_posted_at": None}
+        for it in self.items.values():
+            if it.get("type") == "request":
+                if it.get("status") == "queued":
+                    c["requests_queued"] += 1
+                continue
+            st = it.get("status")
+            if st in ("active", "snoozed"):
+                c["active"] += 1
+                if st == "snoozed":
+                    c["snoozed"] += 1
+                sev = it.get("severity")
+                c["by_severity"][sev] = c["by_severity"].get(sev, 0) + 1
+                cat = it.get("category")
+                c["by_category"][cat] = c["by_category"].get(cat, 0) + 1
+                lp = it.get("updated_at")
+                if lp and (c["last_posted_at"] is None or lp > c["last_posted_at"]):
+                    c["last_posted_at"] = lp
+            elif st == "acknowledged":
+                c["acknowledged"] += 1
+        return c
+
+    # ---------- mutations ----------
+
+    def upsert_message(self, normalized: dict, now: datetime) -> tuple[dict, bool]:
+        """Dedupe-key upsert: update an active/snoozed item in place, else create.
+
+        Returns (item, created).
+        """
+        ttl = normalized.get("ttl_hours") or DEFAULT_TTL_HOURS
+        key = normalized.get("dedupe_key")
+        existing = self.find_by_dedupe(key) if key else None
+        if existing is not None:
+            item = existing
+            item.update({
+                "title": normalized["title"],
+                "severity": normalized["severity"],
+                "category": normalized["category"],
+                "body_md": normalized["body_md"],
+                "entity_refs": normalized["entity_refs"],
+                "actions": normalized["actions"],
+                "updated_at": now.isoformat(),
+                "status": "active" if item.get("status") == "snoozed" else item.get("status", "active"),
+                "severity_rank": _SEV_RANK[item["severity"]],
+                "expires_at": (now + timedelta(hours=ttl)).isoformat(),
+                "update_count": item.get("update_count", 1) + 1,
+            })
+            # A re-posted issue revives a snoozed item and clears expiry.
+            return item, False
+        item = {
+            "id": _new_id(),
+            "type": "message",
+            "status": "active",
+            "severity_rank": _SEV_RANK[normalized["severity"]],
+            "created_at": now.isoformat(),
+            "updated_at": now.isoformat(),
+            "expires_at": (now + timedelta(hours=ttl)).isoformat(),
+            "update_count": 1,
+            "history": [],
+            **normalized,
+        }
+        self.items[item["id"]] = item
+        return item, True
+
+    def create_request(self, prompt: str, item_id: Optional[str], title: str,
+                       now: datetime) -> dict:
+        item = {
+            "id": _new_id(),
+            "type": "request",
+            "status": "queued",
+            "title": title,
+            "prompt": prompt,
+            "linked_item_id": item_id,
+            "created_at": now.isoformat(),
+            "updated_at": now.isoformat(),
+            "history": [],
+            "severity": "info",
+            "severity_rank": 9,
+            "category": "insight",
+        }
+        self.items[item["id"]] = item
+        return item
+
+    def set_request_status(self, request_id: str, status: str, detail: str = "",
+                           now: Optional[datetime] = None) -> Optional[dict]:
+        it = self.items.get(request_id)
+        if not it or it.get("type") != "request":
+            return None
+        now = now or dt_util.now()
+        it["status"] = status
+        it["updated_at"] = now.isoformat()
+        if detail:
+            it["history"].append({"time": now.strftime("%H:%M"), "text": detail})
+            it["history"] = it["history"][-20:]
+        return it
+
+    def acknowledge(self, item_id: str, actor: str, now: datetime) -> Optional[dict]:
+        return self._status_change(item_id, "acknowledged", actor, now)
+
+    def snooze(self, item_id: str, hours: int, actor: str, now: datetime) -> Optional[dict]:
+        it = self.items.get(item_id)
+        if not it or it.get("status") not in ("active", "snoozed"):
+            return None
+        it["status"] = "snoozed"
+        it["snoozed_until"] = (now + timedelta(hours=hours)).isoformat()
+        it["updated_at"] = now.isoformat()
+        self._log(it, now, f"{actor} 延後 {hours} 小時（至 {it['snoozed_until'][5:16]}）")
+        return it
+
+    def unsnooze(self, item_id: str, now: datetime) -> Optional[dict]:
+        it = self.items.get(item_id)
+        if not it or it.get("status") != "snoozed":
+            return None
+        it["status"] = "active"
+        it.pop("snoozed_until", None)
+        it["updated_at"] = now.isoformat()
+        return it
+
+    def restore(self, item_id: str, actor: str, now: datetime) -> Optional[dict]:
+        """E decision: restore an acknowledged item back to active (mis-tap rescue)."""
+        it = self.items.get(item_id)
+        if not it or it.get("status") != "acknowledged":
+            return None
+        it["status"] = "active"
+        it["updated_at"] = now.isoformat()
+        self._log(it, now, f"{actor} 還原為 active")
+        return it
+
+    def clear(self, item_id: Optional[str] = None, all_acknowledged: bool = False,
+              actor: str = "", now: Optional[datetime] = None) -> list[dict]:
+        now = now or dt_util.now()
+        cleared = []
+        if all_acknowledged:
+            for it in list(self.items.values()):
+                if it.get("type") != "request" and it.get("status") == "acknowledged":
+                    it["status"] = "cleared"
+                    it["updated_at"] = now.isoformat()
+                    self._log(it, now, f"{actor} 全部清除")
+                    cleared.append(it)
+        elif item_id:
+            it = self.items.get(item_id)
+            if it and it.get("status") in ("active", "snoozed", "acknowledged"):
+                it["status"] = "cleared"
+                it["updated_at"] = now.isoformat()
+                self._log(it, now, f"{actor} 清除")
+                cleared.append(it)
+        return cleared
+
+    def expire_passed(self, now: Optional[datetime] = None) -> list[dict]:
+        now = now or dt_util.now()
+        expired = []
+        for it in list(self.items.values()):
+            if it.get("type") == "request":
+                continue
+            if is_expired(it, now):
+                it["status"] = "expired"
+                it["updated_at"] = now.isoformat()
+                self._log(it, now, "TTL 到期，自動過期")
+                expired.append(it)
+        return expired
+
+    def add_history(self, item_id: str, actor: str, text: str,
+                    now: Optional[datetime] = None) -> None:
+        it = self.items.get(item_id)
+        if not it:
+            return
+        self._log(it, now or dt_util.now(), text, actor=actor)
+
+    def maintenance(self, now: Optional[datetime] = None) -> list[dict]:
+        """Expire passed items + enforce ring caps (oldest archived first).
+        Returns the items that just expired."""
+        now = now or dt_util.now()
+        expired = self.expire_passed(now)
+        archived = [i for i in self.items.values()
+                    if i.get("status") in ("acknowledged", "cleared", "expired")]
+        archived.sort(key=lambda i: i.get("updated_at") or "")
+        excess = len(archived) - ARCHIVE_CAP
+        for victim in archived[:max(0, excess)]:
+            self.items.pop(victim.get("id"), None)
+        return expired
+
+    # ---------- internals ----------
+
+    def _log(self, item: dict, now: datetime, text: str, actor: str = "") -> None:
+        item.setdefault("history", []).append({
+            "time": now.strftime("%H:%M"),
+            "actor": actor,
+            "text": text,
+        })
+        item["history"] = item["history"][-20:]
+
+    def summarize(self, item: dict) -> dict:
+        """Small projection safe for entities/events (no history bodies)."""
+        s = {
+            "id": item.get("id"),
+            "type": item.get("type", "message"),
+            "status": item.get("status"),
+            "severity": item.get("severity"),
+            "category": item.get("category"),
+            "title": item.get("title"),
+            "time": (item.get("updated_at") or "")[5:16].replace("T", " "),
+            "source": item.get("source", {}).get("name") if item.get("source") else None,
+            "entity_refs": item.get("entity_refs") or [],
+            "actions": item.get("actions") or [],
+            "dedupe_key": item.get("dedupe_key"),
+            "updated_at": item.get("updated_at"),
+            "expires_at": item.get("expires_at"),
+            "snoozed_until": item.get("snoozed_until"),
+        }
+        if item.get("type") == "request":
+            s["linked_item_id"] = item.get("linked_item_id")
+            s["request_status"] = item.get("status")
+        return s
+
+
+_SEV_RANK = {"critical": 0, "warning": 1, "info": 2}
+
+
+def _ts(iso: Optional[str]) -> float:
+    if not iso:
+        return 0.0
+    try:
+        return datetime.fromisoformat(iso).timestamp()
+    except ValueError:
+        return 0.0
+
+
+def _archive_count(store: FeedStore) -> int:
+    return sum(1 for v in store.items.values()
+               if v.get("status") in ("acknowledged", "cleared", "expired"))

@@ -1,0 +1,170 @@
+post_message:
+  name: 發佈訊息
+  description: >-
+    寫入一條訊息到 AI 診斷 feed。agent、automation、手動共用這單一寫入路徑；
+    帶相同 dedupe_key 的 active 項目會就地更新而不是產生新訊息。
+    actions 結構（選填，陣列）：kind 為 feedback / ack / actuate / link / snooze；
+    actuate 需 service、target（必須在 entity_refs 內且在白名單）、confirm_text。
+  fields:
+    title:
+      name: 標題
+      description: 訊息標題（1–200 字元）
+      required: true
+      selector:
+        text:
+    severity:
+      name: 嚴重性
+      description: info / warning / critical（critical 與 warning 會建 persistent_notification 並可選鏡像）
+      default: info
+      selector:
+        select:
+          options:
+            - info
+            - warning
+            - critical
+    category:
+      name: 分類
+      description: irrigation / climate / device / pest / insight / system
+      default: system
+      selector:
+        select:
+          options:
+            - irrigation
+            - climate
+            - device
+            - pest
+            - insight
+            - system
+    body_md:
+      name: 內文
+      description: 內文（支援 Markdown，上限 8000 字元）
+      selector:
+        text:
+          multiline: true
+    entity_refs:
+      name: 相關設備
+      description: 關聯實體（上限 10 個；actuate 動作的目標必須在此清單內）
+      selector:
+        entity:
+          multiple: true
+    dedupe_key:
+      name: 去重鍵
+      description: >-
+        同一問題的就地更新鍵（例如 soil_low:z2）。有值時，比對該鍵的
+        active/snoozed 項目並更新內容，不新增訊息。
+      selector:
+        text:
+    ttl_hours:
+      name: 存活小時
+      description: 超過此後自動過期（默認用 Options 的 ttl_hours，上限 720）
+      selector:
+        number:
+          min: 0.01
+          max: 720
+          mode: box
+    actions:
+      name: 動作
+      description: AI 提議的動作清單（見服務說明的結構；由 agent 以 API 傳入）
+      selector:
+        object:
+    source:
+      name: 來源
+      description: agent / cron / automation / manual
+      default: agent
+      selector:
+        select:
+          options:
+            - agent
+            - cron
+            - automation
+            - manual
+
+acknowledge:
+  name: 已知悉
+  description: 將訊息標記為已知悉（關閉對應的 persistent_notification 與鏡像通知）
+  fields:
+    item_id:
+      name: 項目 ID
+      description: 要已知悉的項目（與 dedupe_key、all_active 三者擇一）
+      selector:
+        text:
+    dedupe_key:
+      name: 去重鍵
+      description: 以 dedupe_key 找到 active 項目並已知悉
+      selector:
+        text:
+    all_active:
+      name: 全部已知悉
+      description: 將所有 active 項目一次已知悉
+      default: false
+      selector:
+        boolean:
+
+snooze:
+  name: 延後
+  description: 延後處理（默認時數取 Options 的 snooze_default_hours）
+  fields:
+    item_id:
+      name: 項目 ID
+      required: true
+      selector:
+        text:
+    hours:
+      name: 小時
+      description: 1 / 2 / 8 / 24
+      selector:
+        select:
+          options:
+            - "1"
+            - "2"
+            - "8"
+            - "24"
+
+restore:
+  name: 還原
+  description: 將已已知悉的訊息還原為 active（誤觸救回）
+  fields:
+    item_id:
+      name: 項目 ID
+      required: true
+      selector:
+        text:
+
+clear:
+  name: 清除
+  description: 清除單一項目或全部已知悉項目
+  fields:
+    item_id:
+      name: 項目 ID
+      selector:
+        text:
+    all_acknowledged:
+      name: 清除全部已已知悉
+      default: false
+      selector:
+        boolean:
+
+request_ai:
+  name: 請求 AI 處理
+  description: >-
+    建立一條 AI 處理請求（卡片「請 AI 立即診斷」、訊息「回覆 AI」、automation 共用）。
+    設定 hermes_base_url 時會推送到 agent 的 OpenAI 相容 API；
+    未設定時保持 queued 等待 agent 輪詢。結果由 agent 以 post_message 回報進 feed。
+  fields:
+    prompt:
+      name: 指示內容
+      description: 給 AI 的自由文字指示（上限 4000 字元）
+      required: true
+      selector:
+        text:
+          multiline: true
+    item_id:
+      name: 關聯項目
+      description: 連結到某則訊息（對話串歸屬）
+      selector:
+        text:
+    title:
+      name: 請求標題
+      default: 請 AI 處理事件
+      selector:
+        text:
