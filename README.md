@@ -1,0 +1,141 @@
+# UNiNUS AI Feed
+
+Home Assistant 自訂整合：讓 AI agent（[hermes-ha-addon](https://github.com/WolframRavenwolf/hermes-ha-addon)＋本地端 LLM）隨時把農場診斷與訊息寫入 HA，並經三層觸達使用者——**Lovelace 卡片**（管理面）、**瀏覽器級全域彈層**（任何頁面）、**鈴鐺**（跨重整）。支援已知悉/延後/還原/清除、AI 提議的設備控制（窄白名單＋確認框＋管理員＋按壓重驗證）、**回覆 AI（客制指示）**與**帶入 AI 對話**（多輪長對話 session）。
+
+完整設計與決策記錄（A–L）見 **[docs/DESIGN.md](docs/DESIGN.md)**；互動原型見 `docs/mockups/`。
+
+## 安裝
+
+### HACS（建議）
+1. HACS → 右上方選單 → Custom repositories
+2. 加入 `https://github.com/ivanlee1007/uninus-ai-feed`，類別選 **Integration**
+3. 安裝「UNiNUS AI Feed」→ 重新啟動 HA
+4. 設定 → 裝置與服務 → 新增整合 → **UNiNUS AI Feed**（首次精靈即完整選項表單）
+
+### 手動
+複製 `custom_components/uninus_ai_feed/` 到 HA 設定目錄的 `custom_components/`，重新啟動。
+
+### 卡片（Lovelace resource）
+設定 → 儀表板 → 資源（或 `configuration.yaml`）加入：
+
+```yaml
+lovelace:
+  resources:
+    - url: /uninus_ai_feed/uninus_ai_feed_card.js?v=0.1.0
+      type: module
+```
+
+然後在儀表板加卡片：
+
+```yaml
+type: custom:uninus-ai-feed-card
+title: AI 農場診斷
+max_items: 20
+```
+
+## 設定選項（Integration Options）
+
+| 選項 | 預設 | 用途 |
+|------|------|------|
+| `hermes_base_url` | （空） | Hermes Agent API 端點（如 `http://homeassistant.local:9119`）；設定後 request_ai 會主動推送 |
+| `hermes_api_key` | （空） | add-on access password（Bearer） |
+| `hermes_model` | `local` | /v1/ 的 model 名稱 |
+| `hermes_verify_ssl` | 否 | 自簽憑證時關閉驗證 |
+| `hermes_webapp_url` | （空） | 「帶入 AI 對話」開啟的 Webapp URL |
+| `farm_context` | （空） | 農場情境（分區/作物），會寫進上下文包 |
+| `popup_critical` / `popup_warning` / `popup_info` | 對話框/提示條/提示條 | 彈層政策逐級可調（對話框/提示條/關） |
+| `reopen_on_load` | 否 | 載時不重現彈層（J） |
+| `device_allowlist` | switch/fan 開關類 | 設備控制白名單（逗號分隔，可逐項擴充） |
+| `mirror_enabled` | 否 | 鏡像橋：緊急/警告同步推給 ha-notification-center（軟依賴） |
+| `ttl_hours` | 72 | 訊息存活小時（1–720） |
+| `snooze_default_hours` | 1 | 延後預設（1/2/8） |
+
+## 使用例
+
+### AI agent 寫訊息（add-on 內既有的 hass_url/token 即可）
+
+```bash
+curl -X POST http://homeassistant.local:8123/api/services/uninus_ai_feed/post_message \
+  -H "Authorization: Bearer ***" -H "Content-Type: application/json" \
+  -d '{
+    "title": "Z2 土壤濕度持續下降",
+    "severity": "critical",
+    "category": "irrigation",
+    "body_md": "根區濕度 6 小時內自 31% 降至 24%，建議立即灌溉。",
+    "entity_refs": ["sensor.soil_moisture_z2", "switch.irrigation_z2"],
+    "dedupe_key": "soil_low:z2",
+    "actions": [
+      {"kind": "actuate", "label": "現在灌溉 Z2", "service": "switch.turn_on",
+       "target": "switch.irrigation_z2", "confirm_text": "即將開啟 Z2 灌溉"},
+      {"kind": "ack", "label": "已知悉"}
+    ],
+    "source": "agent"
+  }'
+```
+
+同 `dedupe_key` 的 active 訊息再 post 會**就地更新**（不洗版）。
+
+### automation 觸發（Q1）
+
+```yaml
+automation:
+  - alias: 緊急訊息 5 分鐘無人處理就加發手機推送
+    triggers:
+      - trigger: state
+        entity_id: binary_sensor.uninus_ai_critical
+        to: "on"
+        for: "00:05:00"
+    actions:
+      - action: notify.mobile_app
+        data:
+          title: AI 診斷 feed 有緊急訊息未處理
+```
+
+### 請 AI 處理（request_ai）
+
+卡片「⚡ 請 AI 立即診斷」、每則訊息的「回覆 AI」輸入框、或 automation 排程，全部走
+`uninus_ai_feed.request_ai`；設定 `hermes_base_url` 時主動推送給 agent，否則保持 queued
+等 agent 輪詢。結果由 agent 以 post_message 回報（沿用 dedupe_key 就地更新）。
+
+### 帶入 AI 對話（L）
+
+每則訊息的「💬 帶入 AI 對話」：上下文包（訊息/設備快照/相關訊息/動作歷史/指示/農場情境）
+寫入新 Hermes session，複製上下文＋開啟 Webapp；項目上留「繼續對話」入口。
+
+## 安全模型（摘要）
+
+- AI 提議的設備控制：白名單（Options，預設窄）×黑名單（硬編碼，優先）×目標限該訊息
+  entity_refs×確認框×管理員限定×**按壓時伺服器端重驗證**（`execute_action` WS）×全程動作歷史稽核。
+- 使用者輸入的文字＝使用者意圖；AI 提議的按鈕＝模型輸出（受白名單約束）。
+- 所有前端文字以 textContent 渲染（XSS-safe）。
+
+## 與 ha-notification-center 的關係
+
+重疊僅在 feed 管理層；本整合為**訊息驅動** AI 診斷 feed，可選（Options 開關）把
+緊急/警告鏡像到 notification-center 的 `push_notification`，借用其手機/Email/重複推送通道。
+軟依賴：未安裝時主流程不受影響。長期願景：UNiNUS Notification Hub（見 DESIGN.md §9）。
+
+## 開發
+
+```
+custom_components/uninus_ai_feed/
+├── __init__.py        # 服務註冊、前端掛載、maintenance
+├── api.py             # WS：list/snapshot/execute_action/start_chat
+├── config_flow.py     # 首次精霊＋Options（selector schema）
+├── const.py           # 網域/枚舉/默認值/黑名單
+├── runtime.py         # 選項合併、事件、鈴鐺、鏡像橋、Hermes 推送
+├── storage.py         # FeedStore（持久化、環形緩衝、dedupe upsert）
+├── validation.py      # 純函數驗證層（含安全核心）
+├── sensor.py / binary_sensor.py
+├── services.yaml / strings.json / translations/
+└── www/
+    ├── uninus_ai_feed_notify.js  # 全域通知模組（add_extra_js_url）
+    └── uninus_ai_feed_card.js    # Lovelace 卡片
+tests/test_validation.py          # 單元測試（無需 HA）：python tests/test_validation.py
+docs/DESIGN.md                    # 完整設計規範（決策 A–L）
+docs/mockups/                     # 已驗收的互動原型
+```
+
+## 授權
+
+MIT（見 LICENSE）

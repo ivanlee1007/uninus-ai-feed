@@ -1,0 +1,741 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>uninus-ai-feed-card 設計 mockup（原型・待批准）</title>
+<style>
+  :root{
+    --page-bg:#eef0f4; --card-bg:#ffffff; --card-border:rgba(15,23,42,.10);
+    --shadow:0 1px 2px rgba(15,23,42,.10), 0 6px 16px rgba(15,23,42,.08);
+    --text:#1c1e21; --text-2:#5b6370; --text-3:#667085;
+    --divider:#e6e8ec; --chip-bg:#f1f3f6; --chip-bg-hover:#e6eaf0; --surface-2:#f7f8fa;
+    --accent:#3d7a46; --accent-2:#5d9c66;
+    --crit:#c62828; --crit-text:#c62828; --crit-bg:#fdecea; --crit-br:#f0b4ae;
+    --warn:#e65100; --warn-bg:#fff4e5; --warn-br:#f5cf9a;
+    --info:#0277bd; --info-bg:#e8f2fb; --info-br:#aed3f0;
+    --ok:#2e7d32;
+  }
+  body[data-theme="dark"]{
+    --page-bg:#111318; --card-bg:#1b1e24; --card-border:rgba(255,255,255,.09);
+    --shadow:0 1px 2px rgba(0,0,0,.5), 0 8px 20px rgba(0,0,0,.35);
+    --text:#e8eaed; --text-2:#a7aeb9; --text-3:#98a0ae;
+    --divider:#2a2e37; --chip-bg:#252932; --chip-bg-hover:#2f343e; --surface-2:#22262e;
+    --accent:#7cb342; --accent-2:#9ccc65;
+    --crit:#ef5350; --crit-text:#ff8a80; --crit-bg:rgba(239,83,80,.14); --crit-br:rgba(239,83,80,.40);
+    --warn:#ffb74d; --warn-bg:rgba(255,167,38,.12); --warn-br:rgba(255,167,38,.35);
+    --info:#4fc3f7; --info-bg:rgba(79,195,247,.12); --info-br:rgba(79,195,247,.35);
+    --ok:#81c784;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0}
+  body{
+    background:var(--page-bg); color:var(--text);
+    font:13px/1.5 "Noto Sans TC","PingFang TC","Microsoft JhengHei",system-ui,sans-serif;
+    -webkit-font-smoothing:antialiased;
+  }
+  button{font:inherit;color:inherit}
+
+  /* ---------- page chrome ---------- */
+  .page-head{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;padding:22px 26px 6px}
+  .page-head h1{margin:0;font-size:18px;font-weight:700;letter-spacing:.2px}
+  .page-head .note{margin:4px 0 0;font-size:12.5px;color:var(--text-2)}
+  .proto-tag{display:inline-block;margin-left:8px;padding:1px 8px;border-radius:999px;font-size:11px;font-weight:600;
+    color:var(--warn);background:var(--warn-bg);border:1px solid var(--warn-br);vertical-align:2px;white-space:nowrap}
+  #themeToggle{border:1px solid var(--card-border);background:var(--card-bg);border-radius:999px;
+    padding:7px 14px;font-size:12.5px;cursor:pointer;box-shadow:var(--shadow);white-space:nowrap}
+  #themeToggle:hover{background:var(--chip-bg)}
+
+  .stage{display:flex;flex-wrap:wrap;gap:22px;align-items:flex-start;padding:14px 26px 20px}
+  .variant h2{margin:0 0 8px;font-size:12px;font-weight:600;color:var(--text-2)}
+  .variant h2 .w{display:inline-block;margin-left:6px;padding:0 7px;border-radius:999px;background:var(--chip-bg);
+    border:1px solid var(--divider);font-size:11px;color:var(--text-3)}
+
+  .annot{display:grid;grid-template-columns:1fr 1fr;gap:16px;padding:4px 26px 30px;max-width:1200px}
+  @media (max-width:900px){.annot{grid-template-columns:1fr}}
+  .panel{background:var(--card-bg);border:1px solid var(--card-border);border-radius:12px;padding:14px 18px;box-shadow:var(--shadow)}
+  .panel h3{margin:0 0 8px;font-size:13px;font-weight:700}
+  .panel ul{margin:0;padding-left:18px}
+  .panel li{margin:5px 0;font-size:12.5px;color:var(--text-2);line-height:1.65}
+  .panel li strong{color:var(--text);font-weight:600}
+  .page-foot{padding:0 26px 34px;font-size:11.5px;color:var(--text-3)}
+
+  /* ---------- card ---------- */
+  .ai-feed-card{
+    container-type:inline-size;
+    background:var(--card-bg);border:1px solid var(--card-border);border-radius:14px;
+    box-shadow:var(--shadow);color:var(--text);overflow:hidden;
+  }
+  .afc-header{display:flex;align-items:center;gap:10px;padding:12px 12px 0}
+  .afc-ico{flex:0 0 auto;width:34px;height:34px;border-radius:10px;display:flex;align-items:center;justify-content:center;
+    background:linear-gradient(135deg,var(--accent),var(--accent-2));box-shadow:inset 0 0 0 1px rgba(255,255,255,.15)}
+  .afc-ico svg{width:20px;height:20px;stroke:#fff;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+  .afc-tt{flex:1 1 auto;min-width:0}
+  .afc-title{display:block;font-size:15px;font-weight:700;line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .afc-sub{display:block;font-size:11px;color:var(--text-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .afc-acts{flex:0 0 auto;display:flex;gap:4px}
+  .iconbtn{width:32px;height:32px;border:none;background:transparent;border-radius:8px;cursor:pointer;
+    display:flex;align-items:center;justify-content:center;color:var(--text-2)}
+  .iconbtn:hover{background:var(--chip-bg)}
+  .iconbtn svg{width:17px;height:17px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+  .iconbtn.ai-diag{color:var(--accent)}
+
+  .afc-chips{display:flex;flex-wrap:wrap;gap:6px;padding:10px 12px 0}
+  .chip{display:inline-flex;align-items:center;gap:5px;border:1px solid var(--divider);background:var(--chip-bg);
+    border-radius:999px;padding:3px 9px;font-size:11px;font-weight:600;color:var(--text-2);cursor:pointer;white-space:nowrap}
+  .chip:hover{background:var(--chip-bg-hover)}
+  .chip .dot{width:7px;height:7px;border-radius:50%;flex:0 0 auto}
+  .chip.c-critical .dot{background:var(--crit)} .chip.c-warning .dot{background:var(--warn)}
+  .chip.c-info .dot{background:var(--info)} .chip.c-acked .dot{background:var(--text-3)}
+  .chip.active{color:var(--text);border-color:var(--text-3);background:var(--chip-bg-hover);box-shadow:inset 0 0 0 1px var(--text-3)}
+  .chip.active.c-critical{border-color:var(--crit);box-shadow:inset 0 0 0 1px var(--crit);background:var(--crit-bg);color:var(--crit-text)}
+  .chip.active.c-warning{border-color:var(--warn);box-shadow:inset 0 0 0 1px var(--warn);background:var(--warn-bg);color:var(--warn)}
+  .chip.active.c-info{border-color:var(--info);box-shadow:inset 0 0 0 1px var(--info);background:var(--info-bg);color:var(--info)}
+
+  /* critical banner */
+  .afc-banner{margin:10px 12px 0;border:1px solid var(--crit-br);border-left:4px solid var(--crit);
+    background:var(--crit-bg);border-radius:10px;overflow:hidden}
+  .afc-banner-main{display:flex;align-items:center;gap:10px;width:100%;padding:9px 12px;background:transparent;
+    border:none;cursor:pointer;text-align:left}
+  .crit-dot{flex:0 0 auto;width:9px;height:9px;border-radius:50%;background:var(--crit);animation:afcPulse 2s infinite}
+  @keyframes afcPulse{
+    0%{box-shadow:0 0 0 0 rgba(239,83,80,.40)}
+    70%{box-shadow:0 0 0 6px rgba(239,83,80,0)}
+    100%{box-shadow:0 0 0 0 rgba(239,83,80,0)}
+  }
+  @media (prefers-reduced-motion:reduce){.crit-dot{animation:none}}
+  .afc-banner-tt{flex:1 1 auto;min-width:0}
+  .afc-banner-title{display:block;font-size:13.5px;font-weight:700;color:var(--crit-text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .afc-banner-meta{display:block;font-size:11px;color:var(--text-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .plusn{flex:0 0 auto;border:1px solid var(--crit-br);background:transparent;color:var(--crit-text);border-radius:999px;
+    padding:2px 8px;font-size:11px;font-weight:700;cursor:pointer;white-space:nowrap}
+  .plusn:hover{background:rgba(198,40,40,.10)}
+  .chev{flex:0 0 auto;color:var(--text-3);font-size:11px;margin-left:3px;transition:transform .15s}
+  .open .chev{transform:rotate(180deg)}
+  .afc-banner-body{padding:0 12px 10px 31px}
+  .afc-banner-body p{margin:0 0 8px;font-size:12.5px;color:var(--text)}
+  .afc-ents{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 8px}
+  .ent{border:1px solid var(--divider);background:var(--chip-bg);border-radius:6px;padding:2px 7px;cursor:pointer;
+    font:11px ui-monospace,Consolas,monospace;color:var(--text-2)}
+  .ent:hover{background:var(--chip-bg-hover);color:var(--text)}
+
+  /* category filter row */
+  .afc-cats{display:flex;gap:6px;padding:10px 12px 0;overflow-x:auto;scrollbar-width:none}
+  .afc-cats::-webkit-scrollbar{display:none}
+  .afc-cats .chip{flex:0 0 auto}
+
+  /* list */
+  .afc-list{list-style:none;margin:8px 0 0;padding:0}
+  .afc-item{border-top:1px solid var(--divider)}
+  .afc-item-main{display:flex;align-items:flex-start;gap:9px;width:100%;padding:9px 12px;background:transparent;
+    border:none;cursor:pointer;text-align:left}
+  .afc-item-main:hover{background:var(--surface-2)}
+  .afc-bar{flex:0 0 auto;width:3px;align-self:stretch;border-radius:2px;margin:2px 0}
+  .sev-critical .afc-bar{background:var(--crit)} .sev-warning .afc-bar{background:var(--warn)} .sev-info .afc-bar{background:var(--info)}
+  .afc-item-c{flex:1 1 auto;min-width:0}
+  .afc-item-top{display:flex;align-items:baseline;gap:8px}
+  .afc-item-title{flex:1 1 auto;min-width:0;font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .afc-item-time{flex:0 0 auto;font-size:11px;color:var(--text-3);white-space:nowrap;font-variant-numeric:tabular-nums}
+  .afc-item-meta{display:flex;flex-wrap:wrap;gap:5px;margin-top:4px}
+  .badge{display:inline-block;border:1px solid var(--divider);background:var(--chip-bg);border-radius:5px;
+    padding:0 6px;font-size:10.5px;font-weight:600;color:var(--text-2);white-space:nowrap;line-height:1.6}
+  .badge.src-agent{border-color:var(--info-br);color:var(--info);background:var(--info-bg)}
+  .afc-excerpt{display:block;margin-top:5px;font-size:12px;color:var(--text-2);
+    display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+  .afc-item.open .afc-excerpt{-webkit-line-clamp:unset;display:block;color:var(--text)}
+  .afc-item-detail{margin:0 12px 10px 24px;padding:9px 10px;background:var(--surface-2);
+    border:1px solid var(--divider);border-radius:9px}
+  .afc-item-detail p{margin:0 0 8px;font-size:12.5px;color:var(--text)}
+  .afc-dedupe{margin:0 0 8px;font:10.5px ui-monospace,Consolas,monospace;color:var(--text-3)}
+  .afc-item-actions{display:flex;align-items:center;gap:8px}
+  .btn{border:1px solid var(--divider);background:var(--card-bg);border-radius:8px;padding:6px 13px;
+    font-size:12.5px;font-weight:600;cursor:pointer;min-height:32px}
+  .btn:hover{background:var(--chip-bg)}
+  .btn.ack{border-color:var(--ok);color:var(--ok)}
+  .btn.ack:hover{background:rgba(46,125,50,.10)}
+  .btn.danger{background:var(--crit);border-color:var(--crit);color:#fff}
+  .btn.danger:hover{filter:brightness(1.08)}
+  .admin-note{font-size:10.5px;color:var(--text-3);font-style:italic;white-space:nowrap}
+
+  /* acknowledged section */
+  .afc-acksec{margin:10px 12px 0;border-top:1px solid var(--divider)}
+  .afc-acktoggle{display:flex;align-items:center;gap:6px;width:100%;padding:8px 0;background:transparent;border:none;
+    cursor:pointer;font-size:12px;font-weight:600;color:var(--text-2)}
+  .afc-acktoggle:hover{color:var(--text)}
+  .afc-acklist{list-style:none;margin:0 0 6px;padding:0}
+  .afc-ackitem{display:flex;align-items:center;gap:8px;padding:5px 0;opacity:.66}
+  .afc-ackitem .dot{width:7px;height:7px;border-radius:50%;flex:0 0 auto}
+  .afc-ackitem .t{flex:1 1 auto;min-width:0;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .afc-ackitem .m{flex:0 0 auto;font-size:10.5px;color:var(--text-3);white-space:nowrap;font-variant-numeric:tabular-nums}
+
+  /* footer */
+  .afc-foot{display:flex;align-items:center;justify-content:space-between;gap:8px;
+    margin-top:10px;padding:8px 12px 10px;border-top:1px solid var(--divider)}
+  .afc-footnote{font-size:10.5px;color:var(--text-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .afc-clear{border:none;background:transparent;color:var(--text-2);font-size:11.5px;cursor:pointer;
+    padding:4px 6px;border-radius:6px;white-space:nowrap}
+  .afc-clear:hover{color:var(--crit);background:var(--crit-bg)}
+  .afc-confirm{margin:0 12px 10px;padding:9px 11px;border:1px solid var(--crit-br);background:var(--crit-bg);border-radius:9px}
+  .afc-confirm p{margin:0 0 8px;font-size:12px;color:var(--text)}
+  .afc-confirm .row{display:flex;gap:8px}
+
+  /* toast */
+  .afc-toast{position:relative;margin:0 12px 10px;padding:7px 11px;border-radius:8px;background:var(--text);
+    color:var(--card-bg);font-size:11.5px;box-shadow:var(--shadow)}
+
+  .empty{padding:14px 12px;font-size:12px;color:var(--text-3);text-align:center}
+
+  /* ---------- v0.2: actions, popup, confirm, history ---------- */
+  .afc-actions{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+  .act{border:1px solid var(--divider);background:var(--card-bg);border-radius:8px;padding:6px 12px;
+    font-size:12px;font-weight:600;cursor:pointer;min-height:32px;display:inline-flex;align-items:center;gap:5px}
+  .act:hover{background:var(--chip-bg)}
+  .act[disabled]{opacity:.45;cursor:default;filter:saturate(.35)}
+  .act.act-feedback{border-color:var(--ok);color:var(--ok)}
+  .act.act-feedback:hover{background:rgba(46,125,50,.10)}
+  .act.act-actuate{border-color:var(--info);color:var(--info)}
+  .act.act-actuate:hover{background:var(--info-bg)}
+  .act.act-link{border-style:dashed;color:var(--text-2)}
+  .act-note{flex:1 0 100%;font-size:10.5px;color:var(--text-3);font-style:italic}
+  .btn.ghost{border-color:transparent;background:transparent;color:var(--text-2)}
+  .btn.ghost:hover{background:var(--chip-bg);color:var(--text)}
+  .afc-confirm2{margin:8px 0 0;padding:9px 11px;border:1px solid var(--warn-br);background:var(--warn-bg);border-radius:9px}
+  .afc-confirm2 p{margin:0 0 8px;font-size:12px}
+  .afc-confirm2 .row{display:flex;gap:8px}
+  .afc-popup-mask{position:fixed;inset:0;background:rgba(10,12,16,.55);z-index:999;
+    display:flex;align-items:center;justify-content:center;padding:24px}
+  .afc-popup{width:min(560px,100%);max-height:86vh;overflow-y:auto;background:var(--card-bg);
+    border:1px solid var(--card-border);border-radius:14px;box-shadow:0 12px 40px rgba(0,0,0,.35);color:var(--text)}
+  .afc-popup-head{display:flex;align-items:flex-start;gap:9px;padding:14px 16px 10px;
+    border-bottom:1px solid var(--divider);position:sticky;top:0;background:var(--card-bg);border-radius:14px 14px 0 0}
+  .afc-popup-head .dot{width:9px;height:9px;border-radius:50%;margin-top:5px;flex:0 0 auto}
+  .afc-popup-title{flex:1 1 auto;min-width:0;font-size:15px;font-weight:700;line-height:1.35}
+  .afc-popup-meta{display:flex;flex-wrap:wrap;gap:5px;padding:10px 16px 0}
+  .afc-popup-body{padding:10px 16px 0;font-size:13px;line-height:1.7}
+  .afc-popup-dedupe{padding:6px 16px 0}
+  .afc-popup-sec{padding:12px 16px 0}
+  .afc-popup-sec h4{margin:0 0 7px;font-size:11px;font-weight:700;color:var(--text-3);letter-spacing:.4px}
+  .afc-popup-foot{padding:12px 16px 16px}
+  .afc-hist{list-style:none;margin:0;padding:0}
+  .afc-hist li{display:flex;gap:8px;padding:5px 0;font-size:11.5px;color:var(--text-2);border-top:1px dashed var(--divider)}
+  .afc-hist li:first-child{border-top:none}
+  .afc-hist .ht{flex:0 0 auto;color:var(--text-3);font-variant-numeric:tabular-nums;white-space:nowrap}
+  .ai-reply{display:flex;flex-direction:column;gap:6px;margin-top:8px}
+  .ai-reply textarea{width:100%;min-height:52px;resize:vertical;border:1px solid var(--divider);border-radius:9px;
+    background:var(--surface-2);color:var(--text);font-size:12px;line-height:1.6;font-family:inherit;padding:7px 9px}
+  .ai-reply textarea:focus{outline:2px solid var(--accent);outline-offset:-1px}
+  .ai-reply-chips{display:flex;flex-wrap:wrap;gap:5px}
+  .rp-chip{border:1px solid var(--divider);background:var(--chip-bg);border-radius:999px;padding:3px 9px;
+    font-size:10.5px;font-weight:600;cursor:pointer;color:var(--text-2)}
+  .rp-chip:hover{background:var(--chip-bg-hover);color:var(--text)}
+  .ai-reply-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+  .ai-reply-status{font-size:10.5px;color:var(--text-2);display:inline-flex;align-items:center;gap:5px}
+  .ai-reply-status .spin{width:9px;height:9px;border-radius:50%;border:2px solid var(--info-br);
+    border-top-color:var(--info);animation:rpSpin 1s linear infinite}
+  @keyframes rpSpin{to{transform:rotate(360deg)}}
+  @media (prefers-reduced-motion:reduce){.ai-reply-status .spin{animation:none}}
+
+  /* ---------- container queries: narrow adaptation ---------- */
+  @container (max-width:400px){
+    .afc-sub{max-width:100%}
+    .afc-cats{padding-right:12px}
+    .afc-banner-body{padding-left:12px}
+    .afc-item-detail{margin-left:12px}
+  }
+  @container (max-width:300px){
+    .afc-chips{gap:5px}
+    .chip .chip-txt{display:none}
+    .chip{padding:3px 7px}
+    .afc-banner-meta .bm-src{display:none}
+    .afc-footnote{white-space:normal}
+    .afc-item-time{font-size:10.5px}
+  }
+</style>
+</head>
+<body data-theme="light">
+<script>window.__errs=[];window.addEventListener('error',function(e){window.__errs.push(String(e.message));});</script>
+
+<header class="page-head">
+  <div>
+    <h1>uninus-ai-feed-card — Lovelace 卡片設計 mockup<span class="proto-tag">原型 v0.2・靜態資料・待批准</span></h1>
+    <p class="note">三種寬度（桌面 440 / 窄卡 320 / 最小 240）× 淺色・深色主題。可點擊：橫幅展開、+N 篩選、分類篩選、項目展開、回應按鈕（延後／已知悉／設備控制含確認）、⤢ 完整視圖 POPUP、設備連結 → 原生 More Info（示意）、已收悉區、全部清除、重新整理。</p>
+  </div>
+  <button id="themeToggle" type="button">深色主題</button>
+</header>
+
+<main class="stage" id="stage"></main>
+
+<section class="annot">
+  <div class="panel">
+    <h3>設計決策（對應先前提定）</h3>
+    <ul>
+      <li><strong>緊急橫幅</strong>：高可見度（色塊＋左側粗邊＋脈動點），預設收合僅顯示摘要，點擊展開全文＋entity chips；實作時提供「緊急預設展開」編輯器選項。</li>
+      <li><strong>+N 徽章</strong>：橫幅上顯示「其他警告＋N」，點擊＝篩選「緊急＋警告」，再點一次取消。</li>
+      <li><strong>摘要 chips 即篩選器</strong>：緊急／警告／資訊／已收悉；分類列（灌溉・環境・設備・病蟲害・AI 洞察・系統）為第二層篩選，兩者 AND。</li>
+      <li><strong>項目結構</strong>：嚴重度色條、標題、時間、來源徽章（Hermes Agent／排程巡檢／自動化）、分類徽章、內文摘要 2 行 → 點擊展開全文＋dedupe_key＋相關 entity＋已知悉。</li>
+      <li><strong>Admin-only</strong>：已知悉／全部清除在正式實作以 <code>user.is_admin</code> 閘控並隱藏按鈕（mockup 以斜體註記呈現）。</li>
+      <li><strong>破壞性操作內容型</strong>：「全部清除」只在頁腳動作旁展開 inline 確認，不彈全域 modal；確認文案含筆數與「無法復原」。</li>
+      <li><strong>即時更新</strong>：訂閱 <code>uninus_ai_feed_updated</code> → 重拉 WS snapshot；展開狀態、篩選、捲動位置由 state 驅動重渲染保留。</li>
+      <li><strong>窄卡自適應</strong>（≤300px）：摘要 chips 縮為圓點＋數字、分類列橫向捲動、標題單行 ellipsis、徽章 <code>white-space:nowrap</code> 防直排斷字。</li>
+      <li><strong>安全</strong>：<code>body_md</code> 渲染前全部跳脫；entity chips 只顯示後端 allowlist 投影；卡片不直寫 storage，所有寫入走整合服務。</li>
+    </ul>
+  </div>
+  <div class="panel">
+    <h3>v0.2 新增：設備連結／回應按鈕／POPUP</h3>
+    <ul>
+      <li><strong>設備連結</strong>：訊息的 <code>entity_refs</code> 渲染為可點 entity chips → 觸發 <code>hass-more-info</code> 事件開原生 More Info dialog（零自訂 UI）；POPUP 的「相關設備」區相同。</li>
+      <li><strong>回應按鈕四種</strong>：<strong>回饋</strong>（延後／開工作單，寫 uninus_ai_feed 服務）、<strong>已知悉歸檔</strong>（ack）、<strong>設備控制</strong>（actuate，如「立即灌溉 Z2」）、<strong>連結</strong>（開資料來源）。<strong>AI 只「提議」，後端決定能否執行</strong>：allowlist＋denylist（restart／shutdown／purge 等高危服務）＋目標限訊息自身 entity_refs＋管理員限定＋按壓時重驗證＋記入動作歷史。</li>
+      <li><strong>設備控制須確認框</strong>：inline 警告塊顯示精確服務與目標（「將對 switch.irrigation_z2 呼叫 switch.turn_on」），按「確認執行」才送出；mockup 僅示意、未實際呼叫。</li>
+      <li><strong>POPUP 視窗</strong>：「⤢ 完整視圖」開自訂 dialog（實作採卡片 shadow DOM dialog／ha-dialog 模式；mockup 以 body 層 overlay 演示）＝全文＋dedupe_key＋相關設備＋全部按鈕＋動作歷史；ESC／點遮罩／✕ 關閉。</li>
+      <li><strong>帶入 AI 對話</strong>：把完整上下文包（訊息、設備快照、相關訊息、動作歷史、指示、農場情境）帶入新的 Hermes 對話 session 做專案級長對話；訊息上出現「繼續對話」入口；agent 可從 session 把結論回報進 feed。與「交給 AI 處理」分工：一次性任務 vs 多輪深度對話。</li>
+      <li><strong>按鈕生命週期</strong>：訊息已知悉或過期（72h）後按鈕自動失效；後端每次按壓都重驗證，stale UI 無法驅動設備。</li>
+    </ul>
+  </div>
+  <div class="panel">
+    <h3>定案記錄（2026-12-30）</h3>
+    <ul>
+      <li><strong>A ✓</strong> 色票沿用現有 UNiNUS 卡片語系，不另發明。</li>
+      <li><strong>B ✓</strong> 六類：灌溉／環境／設備／病蟲害／AI 洞察／系統；開放列舉，之後可加。</li>
+      <li><strong>C ✓</strong> 橫幅預設收合＋+N 徽章；編輯器保留「預設展開」選項。</li>
+      <li><strong>D ✓</strong> 標題列加「請 AI 立即診斷」按鈕（管理員限定，⚡）→ request_ai → agent 處理 → 結果回報進 feed。</li>
+      <li><strong>E ✓</strong> 已收悉區放「還原」按鈕（誤按救援）。</li>
+      <li><strong>F ✓</strong> 實作時按鈕 ≥44px 觸控目標再驗證幾何。</li>
+      <li><strong>G ✓</strong> 彈層行為由使用者可調：Options「彈層政策」逐級設定（對話框／toast／關）；載入重現預設關。</li>
+      <li><strong>H ✓</strong> 設備控制採窄 allowlist（灌溉／除濕／風機起步），Options 逐項擴充。</li>
+    </ul>
+  </div>
+</section>
+
+<footer class="page-foot">生成：Hermes Agent・2026-12-30・原型僅供設計批准，無後端呼叫；批准後才實作於 uninus_ai_feed 整合（.223 驗證）。</footer>
+
+<script>
+(function(){
+  'use strict';
+  var CATS={irrigation:'灌溉',climate:'環境',device:'設備',pest:'病蟲害',insight:'AI 洞察',system:'系統'};
+  var SEVS={critical:'緊急',warning:'警告',info:'資訊'};
+  var RANK={critical:0,warning:1,info:2};
+
+  var ITEMS=[
+    {id:'i1',sev:'critical',cat:'irrigation',title:'Z2 區土壤濕度持續下降',time:'08:41',src:'Hermes Agent',
+     body:'近 6 小時根區含水率由 38% 降至 24%，已低於臨界值 30%。建議為 Z2 補充灌溉 15 分鐘並覆測；若補水後仍持續下降，檢查滴灌管線是否洩漏。',
+     entities:['sensor.soil_moisture_z2','switch.irrigation_z2'],dedupe:'soil_low:z2'},
+    {id:'i2',sev:'warning',cat:'device',title:'泵浦 P-1 運轉電流異常',time:'08:12',src:'Hermes Agent',
+     body:'近三次運轉平均電流 6.8A，高出基線 22%，並伴隨異音。建議排程檢修葉輪與軸承，避免運轉失效影響灌溉。',
+     entities:['switch.pump_p1','sensor.pump_p1_current'],dedupe:'pump_current:p1'},
+    {id:'i3',sev:'warning',cat:'climate',title:'夜間露點接近結露風險',time:'07:55',src:'排程巡檢',
+     body:'預測夜間葉面溫度將降至露點以下，資材架與覆蓋膜內側可能結露。建議提高通風或啟動除濕機。',
+     entities:['sensor.gh_humidity','switch.dehumidifier_1'],dedupe:'dewpoint:gh1'},
+    {id:'i4',sev:'info',cat:'insight',title:'今日蒸散量（ETc）估算完成',time:'07:30',src:'Hermes Agent',
+     body:'綜合氣象資料與作物係數估算今日 ETc 2.9 mm；建議灌溉量 4.4 mm（含淋洗）。',
+     entities:['sensor.etc_today'],dedupe:''},
+    {id:'i5',sev:'info',cat:'system',title:'產銷履歷週報已產生',time:'06:00',src:'自動化',
+     body:'本週農務作業 14 筆、佐證 9 份，週報已可匯出。',
+     entities:[],dedupe:'weekly_report'},
+    {id:'i6',sev:'info',cat:'pest',title:'薊馬族群上升，建議生物防治',time:'05:40',src:'Hermes Agent',
+     body:'資材 Trap-1 累計捕捉數明顯上升，建議釋放捕植蟎每分地 2 盒，暫緩化學農藥。',
+     entities:['sensor.pest_trap_1'],dedupe:'thrips:trap1'}
+  ];
+  var ACKED0=[
+    {id:'a1',sev:'warning',cat:'device',title:'Z3 風機啟動延遲 4 秒',time:'07:02',src:'Hermes Agent',
+     body:'07:02 Z3 風機由指令到運轉延遲 4 秒（基線 1 秒）。已檢查皮帶與軸承，暫無異狀，持續觀察。',entities:['fan.z3_exhaust_fan'],dedupe:'fan_delay:z3'},
+    {id:'a2',sev:'info',cat:'irrigation',title:'Z1 灌溉完成（12 分鐘）',time:'05:15',src:'自動化',
+     body:'05:15 Z1 區灌溉完成，實際用水 118L（預計 120L）。',entities:['switch.irrigation_z1'],dedupe:''},
+    {id:'a3',sev:'critical',cat:'climate',title:'昨夜低溫警報（已解除）',time:'06:30',src:'排程巡檢',
+     body:'04:10 資材區溫度 6.8°C 達低溫警報；05:50 回升至 9.2°C，警報解除。已啟動加溫輔助。',entities:['sensor.gh_temp_outer'],dedupe:'frost:gh1'}
+  ];
+
+  var ACTIONS={
+    i1:[{id:'a1',label:'立即灌溉 Z2',kind:'actuate',svc:'switch.turn_on',target:'switch.irrigation_z2',
+         confirm:'將對 switch.irrigation_z2 呼叫 switch.turn_on（15 分鐘）。目標來自訊息 entity_refs；後端會再驗證白名單、目標有效性與管理員權限。'},
+        {id:'a2',label:'延後 1 小時',kind:'feedback'},
+        {id:'a3',label:'已知悉、歸檔',kind:'ack'}],
+    i2:[{id:'a1',label:'加入檢修清單',kind:'feedback'},
+        {id:'a2',label:'已知悉、歸檔',kind:'ack'}],
+    i3:[{id:'a1',label:'啟動除濕機',kind:'actuate',svc:'switch.turn_on',target:'switch.dehumidifier_1',
+         confirm:'將對 switch.dehumidifier_1 呼叫 switch.turn_on。後端會再驗證後執行。'},
+        {id:'a2',label:'已知悉、歸檔',kind:'ack'}],
+    i4:[{id:'a1',label:'查看氣象資料來源',kind:'link'},
+        {id:'a2',label:'已知悉、歸檔',kind:'ack'}],
+    i6:[{id:'a1',label:'開立生物防治工作單',kind:'feedback'},
+        {id:'a2',label:'已知悉、歸檔',kind:'ack'}]
+  };
+  ITEMS.forEach(function(it){
+    it.actions=ACTIONS[it.id]?ACTIONS[it.id]:[{id:'ack',label:'已知悉、歸檔',kind:'ack'}];
+  });
+  var ALL_STATES=[];
+  document.addEventListener('keydown',function(e){
+    if(e.key==='Escape'){ALL_STATES.forEach(function(st){if(st.popup){st.popup=null;syncPopup(null,st);}});}
+  });
+  function findItem(id){for(var i=0;i<ITEMS.length;i++){if(ITEMS[i].id===id)return ITEMS[i];}return null;}
+  function findAction(it,aid){if(!it||!it.actions)return null;for(var i=0;i<it.actions.length;i++){if(it.actions[i].id===aid)return it.actions[i];}return null;}
+
+  function actionsHtml(it,st,inPopup){
+    var h='<div class="afc-actions">';
+    (it.actions||[]).forEach(function(a){
+      var key=it.id+':'+a.id;
+      var done=st.executed[key];
+      var cls=a.kind==='actuate'?'act-actuate':a.kind==='link'?'act-link':a.kind==='ack'?'':'act-feedback';
+      var label=done?('✓ '+done):a.label;
+      var dis=done?' disabled':'';
+      var ttl=done?('title="原動作：'+esc(a.label)+'・狀態：'+esc(done)+'"'):('title="'+esc(a.label)+'"');
+      h+='<button type="button" class="act'+(cls?' '+cls:'')+'" data-action="act" data-id="'+it.id+'" data-aid="'+a.id+'"'+dis+' '+ttl+'>'+esc(label)+'</button>';
+    });
+    if(!inPopup)h+='<button type="button" class="btn ghost" data-action="open-popup" data-id="'+it.id+'" title="開啟完整視圖 POPUP">⤢ 完整視圖</button>';
+    var hasAct=(it.actions||[]).some(function(a){return a.kind==='actuate';});
+    if(hasAct)h+='<span class="act-note">設備控制動作：管理員限定・後端按壓時重驗證白名單與目標</span>';
+    h+='</div>';
+    return h;
+  }
+
+  function replyStatusHtml(id,st){
+    var r=st.replies[id];
+    if(!r)return '';
+    if(r==='queued')return '<span class="ai-reply-status"><span class="spin"></span>已排隊 — 等待 agent…</span>';
+    if(r==='processing')return '<span class="ai-reply-status"><span class="spin"></span>AI 處理中…</span>';
+    if(r==='done')return '<span class="ai-reply-status" style="color:var(--ok)">✓ 結果已回報進 feed（linked 本訊息）</span>';
+    return '';
+  }
+  function replyBlockHtml(it,st){
+    var h='<div class="ai-reply">';
+    h+='<textarea data-draft-for="'+it.id+'" placeholder="輸入你的指示，例如：幫我把 Z2 灌溉 20 分鐘並觀察兩小時">'+esc(st.draft[it.id]||'')+'</textarea>';
+    h+='<div class="ai-reply-chips">'+
+      '<button type="button" class="rp-chip" data-action="reply-chip" data-id="'+it.id+'" data-text="查明原因並回報結果">查明原因回報</button>'+
+      '<button type="button" class="rp-chip" data-action="reply-chip" data-id="'+it.id+'" data-text="調整這一區的灌溉計畫">調整灌溉計畫</button>'+
+      '<button type="button" class="rp-chip" data-action="reply-chip" data-id="'+it.id+'" data-text="持續觀察這件事">持續觀察</button></div>';
+    h+='<div class="ai-reply-row"><button type="button" class="btn" data-action="reply-send" data-id="'+it.id+'">交給 AI 處理</button><button type="button" class="btn" data-action="to-chat" data-id="'+it.id+'">💬 帶入 AI 對話</button>'+replyStatusHtml(it.id,st)+'</div>';
+    if(st.chat[it.id])h+='<div class="ai-reply-row" style="margin-top:6px"><span class="ai-reply-status" style="color:var(--info)">💬 已帶入對話：'+esc(st.chat[it.id])+'</span><button type="button" class="rp-chip" data-action="chat-rejoin" data-id="'+it.id+'">繼續對話</button></div>';
+    h+='</div>';
+    return h;
+  }
+
+  function confirmHtml(st,it){
+    if(!st.confirmAct||st.confirmAct.id!==it.id)return '';
+    var act=findAction(it,st.confirmAct.aid);
+    if(!act)return '';
+    return '<div class="afc-confirm2"><p>⚠ '+esc(act.confirm||('確認執行「'+act.label+'」？'))+'</p><div class="row">'+
+      '<button type="button" class="btn danger" data-action="act-confirm">確認執行</button>'+
+      '<button type="button" class="btn" data-action="act-cancel">取消</button></div></div>';
+  }
+
+  function syncPopup(root,st){
+    if(st.popup&&!findItem(st.popup))st.popup=null;
+    if(!st.popup){if(st._maskEl){st._maskEl.remove();st._maskEl=null;}return;}
+    var it=findItem(st.popup);
+    var sevVar=it.sev==='critical'?'crit':it.sev==='warning'?'warn':'info';
+    var h='<div class="afc-popup" role="dialog" aria-modal="true" aria-label="'+esc(it.title)+'">';
+    h+='<div class="afc-popup-head"><span class="dot" style="background:var(--'+sevVar+')"></span>'+
+       '<span class="afc-popup-title">'+esc(it.title)+'</span>'+
+       '<button type="button" class="iconbtn" data-action="close-popup" aria-label="關閉">✕</button></div>';
+    h+='<div class="afc-popup-meta"><span class="badge'+(it.src==='Hermes Agent'?' src-agent':'')+'">'+esc(it.src)+'</span>'+
+       '<span class="badge">'+esc(CATS[it.cat])+'</span><span class="badge">'+SEVS[it.sev]+'</span><span class="badge">'+esc(it.time)+'</span></div>';
+    h+='<div class="afc-popup-body">'+esc(it.body)+'</div>';
+    if(it.dedupe)h+='<div class="afc-dedupe afc-popup-dedupe">dedupe_key：'+esc(it.dedupe)+' ・ TTL 72h</div>';
+    if(it.entities&&it.entities.length)h+='<div class="afc-popup-sec"><h4>相關設備（點擊開啟原生 More Info）</h4>'+entChips(it.entities)+'</div>';
+    if(it.actions&&it.actions.length){
+      h+='<div class="afc-popup-sec"><h4>可用動作</h4>'+actionsHtml(it,st,true)+confirmHtml(st,it)+'</div>';
+    }
+    var hist=st.hist.filter(function(x){return x.id===it.id;});
+    h+='<div class="afc-popup-sec"><h4>回覆 AI（客制指示）</h4>'+replyBlockHtml(it,st)+'</div>';
+    if(hist.length){
+      h+='<div class="afc-popup-sec"><h4>動作歷史</h4><ul class="afc-hist">'+hist.map(function(x){
+        return '<li><span class="ht">'+esc(x.time)+'</span><span>'+esc(x.text)+'</span></li>';
+      }).join('')+'</ul></div>';
+    }
+    h+='<div class="afc-popup-foot"><span class="admin-note">訊息已知悉或過期（72h）後按鈕自動失效；所有按壓均記入動作歷史。</span></div>';
+    h+='</div>';
+    if(!st._maskEl){
+      st._maskEl=document.createElement('div');
+      st._maskEl.className='afc-popup-mask';
+      document.body.appendChild(st._maskEl);
+      st._maskEl.addEventListener('click',function(e){
+        var el=e.target.closest('[data-action]');
+        if(el){handleAction(root,st,el);return;}
+        if(e.target===st._maskEl){st.popup=null;syncPopup(root,st);}
+      });
+    }
+    st._maskEl.innerHTML=h;
+  }
+
+  function esc(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
+  function nowHM(){var d=new Date();return ('0'+d.getHours()).slice(-2)+':'+('0'+d.getMinutes()).slice(-2);}
+  function byTimeDesc(a,b){return a.time<b.time?1:(a.time>b.time?-1:0);}
+
+  function newState(){
+    return {sevFilter:null,catFilter:'all',bannerOpen:false,expanded:{},ackOpen:false,
+      acked:{},ackCount:0,ackTimes:{},lastUpdate:'08:42',confirmClear:false,toast:null,_t:null,
+      popup:null,confirmAct:null,executed:{},hist:[],draft:{},replies:{},chat:{}};
+  }
+
+  function activeItems(st){return ITEMS.filter(function(i){return !st.acked[i.id];});}
+  function ackedList(st){return Object.keys(st.acked).map(function(k){return st.acked[k];});}
+  function matchFilter(it,st){
+    if(st.sevFilter==='critwarn'){if(it.sev!=='critical'&&it.sev!=='warning')return false;}
+    else if(st.sevFilter&&it.sev!==st.sevFilter)return false;
+    if(st.catFilter!=='all'&&it.cat!==st.catFilter)return false;
+    return true;
+  }
+
+  function chip(sevCls,label,dot,active,action,extra){
+    return '<button type="button" class="chip '+sevCls+(active?' active':'')+'" data-action="'+action+'"'+(extra||'')+'>'+
+      '<span class="dot"></span><span class="chip-txt">'+label+'</span></button>';
+  }
+
+  function entChips(ents){
+    if(!ents||!ents.length)return '';
+    return '<div class="afc-ents">'+ents.map(function(e){
+      return '<button type="button" class="ent" data-action="entity" data-entity="'+esc(e)+'" title="點擊開啟 More Info（實作時接入）">'+esc(e)+'</button>';
+    }).join('')+'</div>';
+  }
+
+  function itemHtml(it,st){
+    var open=!!st.expanded[it.id];
+    var h='<li class="afc-item sev-'+it.sev+(open?' open':'')+'">';
+    h+='<button type="button" class="afc-item-main" data-action="toggle-item" data-id="'+it.id+'" aria-expanded="'+(open?'true':'false')+'">';
+    h+='<span class="afc-bar"></span><span class="afc-item-c">';
+    h+='<span class="afc-item-top"><span class="afc-item-title">'+esc(it.title)+'</span><span class="afc-item-time">'+esc(it.time)+'</span></span>';
+    h+='<span class="afc-item-meta"><span class="badge'+(it.src==='Hermes Agent'?' src-agent':'')+'">'+esc(it.src)+'</span><span class="badge">'+esc(CATS[it.cat]||it.cat)+'</span><span class="badge">'+SEVS[it.sev]+'</span></span>';
+    h+='<span class="afc-excerpt">'+esc(it.body)+'</span></span>';
+    h+='<span class="chev">'+(open?'▴':'▾')+'</span></button>';
+    if(open){
+      h+='<div class="afc-item-detail">';
+      h+='<p>'+esc(it.body)+'</p>';
+      if(it.dedupe)h+='<div class="afc-dedupe">dedupe_key：'+esc(it.dedupe)+' ・ TTL 72h</div>';
+      h+=entChips(it.entities);
+      h+=actionsHtml(it,st,false);
+      h+=confirmHtml(st,it);
+      h+='<h4 style="margin:10px 0 0;font-size:11px;font-weight:700;color:var(--text-3);letter-spacing:.4px">回覆 AI（客制指示）</h4>'+replyBlockHtml(it,st);
+      h+='</div>';
+    }
+    h+='</li>';
+    return h;
+  }
+
+  function render(root,st){
+    var act=activeItems(st);
+    var counts={critical:0,warning:0,info:0};
+    act.forEach(function(i){counts[i.sev]++;});
+    var ackN=Object.keys(st.acked).length;
+    var filtered=act.filter(function(i){return matchFilter(i,st);}).sort(function(a,b){
+      return RANK[a.sev]-RANK[b.sev]||byTimeDesc(a,b);
+    });
+    var bannerItem=null;
+    for(var i=0;i<filtered.length;i++){if(filtered[i].sev==='critical'){bannerItem=filtered[i];break;}}
+    var plusN=filtered.filter(function(x){return x.sev==='warning';}).length;
+
+    var h='';
+    // header
+    h+='<div class="afc-header">';
+    h+='<span class="afc-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><polyline points="2 12 6 12 9 5 13 19 16 12 22 12"/></svg></span>';
+    h+='<span class="afc-tt"><span class="afc-title">AI 農場診斷</span>';
+    h+='<span class="afc-sub">Hermes Agent ・ 最後更新 '+esc(st.lastUpdate)+'</span></span>';
+    h+='<span class="afc-acts">';
+    h+='<button type="button" class="iconbtn ai-diag" data-action="ai-diagnose" title="請 AI 立即診斷（管理員限定）" aria-label="請 AI 立即診斷"><svg viewBox="0 0 24 24"><path d="M13 2 3 14h7l-1 8 10-12h-7l1-8z"/></svg></button>';
+    h+='<button type="button" class="iconbtn" data-action="refresh" title="重新整理" aria-label="重新整理"><svg viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.6-6.3"/><polyline points="21 3 21 9 15 9"/></svg></button>';
+    h+='<button type="button" class="iconbtn" data-action="settings" title="卡片設定" aria-label="卡片設定"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1-1.6 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.6-1 1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>';
+    h+='</span></div>';
+
+    // summary chips (= filters)
+    h+='<div class="afc-chips">';
+    if(st.sevFilter==='critwarn'){
+      h+='<button type="button" class="chip active c-critical" data-action="sev-filter" data-sev="critwarn" title="取消篩選"><span class="dot"></span><span class="chip-txt">緊急＋警告 ✕</span></button>';
+    }
+    h+=chip('c-critical','緊急 '+counts.critical,1,st.sevFilter==='critical','sev-filter',' data-sev="critical"');
+    h+=chip('c-warning','警告 '+counts.warning,1,st.sevFilter==='warning','sev-filter',' data-sev="warning"');
+    h+=chip('c-info','資訊 '+counts.info,1,st.sevFilter==='info','sev-filter',' data-sev="info"');
+    h+=chip('c-acked','已收悉 '+ackN,1,st.ackOpen,'toggle-ack-section');
+    h+='</div>';
+
+    // critical banner
+    if(bannerItem){
+      h+='<div class="afc-banner'+(st.bannerOpen?' open':'')+'">';
+      h+='<div class="afc-banner-main" role="button" tabindex="0" data-action="toggle-banner" aria-expanded="'+(st.bannerOpen?'true':'false')+'">';
+      h+='<span class="crit-dot" aria-hidden="true"></span>';
+      h+='<span class="afc-banner-tt"><span class="afc-banner-title">'+esc(bannerItem.title)+'</span>';
+      h+='<span class="afc-banner-meta">'+esc(bannerItem.time)+' ・ <span class="bm-src">'+esc(bannerItem.src)+'</span> ・ '+esc(CATS[bannerItem.cat])+'</span></span>';
+      if(plusN>0)h+='<button type="button" class="plusn" data-action="plus-n" title="點擊篩選緊急＋警告">+'+plusN+'</button>';
+      h+='<span class="chev">'+(st.bannerOpen?'▴':'▾')+'</span></div>';
+      if(st.bannerOpen){
+        h+='<div class="afc-banner-body"><p>'+esc(bannerItem.body)+'</p>';
+        if(bannerItem.dedupe)h+='<div class="afc-dedupe">dedupe_key：'+esc(bannerItem.dedupe)+' ・ TTL 72h</div>';
+        h+=entChips(bannerItem.entities);
+        h+=actionsHtml(bannerItem,st,false);
+        h+=confirmHtml(st,bannerItem);
+        h+=replyBlockHtml(bannerItem,st);
+        h+='</div>';
+      }
+      h+='</div>';
+    }
+
+    // category filters
+    h+='<div class="afc-cats" role="tablist" aria-label="分類篩選">';
+    h+='<button type="button" class="chip'+(st.catFilter==='all'?' active':'')+'" data-action="cat-filter" data-cat="all"><span class="chip-txt">全部</span></button>';
+    Object.keys(CATS).forEach(function(c){
+      h+='<button type="button" class="chip'+(st.catFilter===c?' active':'')+'" data-action="cat-filter" data-cat="'+c+'"><span class="chip-txt">'+esc(CATS[c])+'</span></button>';
+    });
+    h+='</div>';
+
+    // list
+    if(filtered.length){
+      h+='<ul class="afc-list">'+filtered.map(function(it){return itemHtml(it,st);}).join('')+'</ul>';
+    }else{
+      h+='<div class="empty">'+(act.length?'目前篩選條件下沒有項目':'沒有.active 項目 — AI 回報會即時顯示在這裡')+'</div>';
+    }
+
+    // acknowledged section
+    var al=ackedList(st);
+    if(ackN>0){
+      h+='<div class="afc-acksec">';
+      h+='<button type="button" class="afc-acktoggle" data-action="toggle-ack-section" aria-expanded="'+(st.ackOpen?'true':'false')+'"><span class="chev">'+(st.ackOpen?'▴':'▾')+'</span>已收悉（'+ackN+'）</button>';
+      if(st.ackOpen){
+        h+='<ul class="afc-acklist">'+al.map(function(it){
+          return '<li class="afc-ackitem"><span class="dot" style="background:var(--'+(it.sev==='critical'?'crit':it.sev==='warning'?'warn':'info')+')"></span>'+
+            '<span class="t">'+esc(it.title)+'</span><span class="m">已收悉 '+(st.ackTimes[it.id]||'')+'</span></li>';
+        }).join('')+'</ul>';
+      }
+      h+='</div>';
+    }
+
+    // footer
+    h+='<div class="afc-foot"><span class="afc-footnote">顯示 '+filtered.length+' / '+act.length+' 則 ・ 72 小時後自動過期</span>';
+    if(ackN>0&&!st.confirmClear)h+='<button type="button" class="afc-clear" data-action="clear-request">全部清除</button>';
+    h+='</div>';
+    if(st.confirmClear){
+      h+='<div class="afc-confirm"><p>確定清除 '+ackN+' 則已收悉項目？此操作無法復原。</p><div class="row">'+
+        '<button type="button" class="btn danger" data-action="clear-confirm">清除</button>'+
+        '<button type="button" class="btn" data-action="clear-cancel">取消</button></div></div>';
+    }
+    if(st.toast)h+='<div class="afc-toast" role="status">'+esc(st.toast)+'</div>';
+
+    root.innerHTML=h;
+  }
+
+  function toast(root,st,msg){
+    st.toast=msg;render(root,st);
+    if(st._t)clearTimeout(st._t);
+    st._t=setTimeout(function(){st.toast=null;render(root,st);},2400);
+  }
+
+  function handleAction(root,st,el){
+    var a=el.getAttribute('data-action');
+    if(a==='toggle-banner'){st.bannerOpen=!st.bannerOpen;render(root,st);}
+    else if(a==='plus-n'){st.sevFilter=(st.sevFilter==='critwarn')?null:'critwarn';render(root,st);}
+    else if(a==='sev-filter'){var s=el.getAttribute('data-sev');st.sevFilter=(st.sevFilter===s)?null:s;st.bannerOpen=false;render(root,st);}
+    else if(a==='cat-filter'){var c=el.getAttribute('data-cat');st.catFilter=c;render(root,st);}
+    else if(a==='toggle-item'){var id=el.getAttribute('data-id');if(st.expanded[id])delete st.expanded[id];else st.expanded[id]=1;render(root,st);}
+    else if(a==='toggle-ack-section'){st.ackOpen=!st.ackOpen;render(root,st);}
+    else if(a==='clear-request'){st.confirmClear=true;render(root,st);}
+    else if(a==='clear-cancel'){st.confirmClear=false;render(root,st);}
+    else if(a==='clear-confirm'){
+      var n=Object.keys(st.acked).length;
+      st.acked={};st.ackTimes={};st.ackCount=0;st.confirmClear=false;st.ackOpen=false;
+      toast(root,st,'已清除 '+n+' 則已收悉項目');
+    }
+    else if(a==='refresh'){st.lastUpdate=nowHM();toast(root,st,'已重新整理（mockup 靜態資料）');}
+    else if(a==='settings'){toast(root,st,'卡片設定走 Lovelace 原生編輯器（實作時提供）');}
+    else if(a==='ai-diagnose'){toast(root,st,'已送出即時診斷請求（示意：uninus_ai_feed.request_ai → Hermes 處理 → 結果回報進 feed；管理員限定）');}
+    else if(a==='entity'){toast(root,st,'開啟原生 More Info：'+el.getAttribute('data-entity')+'（hass-more-info 事件，實作時接入）');}
+    else if(a==='open-popup'){st.popup=el.getAttribute('data-id');render(root,st);syncPopup(root,st);}
+    else if(a==='close-popup'){st.popup=null;syncPopup(root,st);}
+    else if(a==='act'){
+      var it2=findItem(el.getAttribute('data-id'));
+      var act2=findAction(it2,el.getAttribute('data-aid'));
+      if(!act2)return;
+      var key=it2.id+':'+act2.id;
+      if(st.executed[key])return;
+      if(act2.kind==='actuate'){
+        st.confirmAct={id:it2.id,aid:act2.id};
+        render(root,st);syncPopup(root,st);
+      }else if(act2.kind==='link'){
+        toast(root,st,'開啟「'+act2.label+'」（示意：原生 More Info／資料來源頁）');
+      }else if(act2.kind==='ack'){
+        if(!st.acked[it2.id]){st.acked[it2.id]=it2;st.ackTimes[it2.id]=nowHM();st.ackCount++;}
+        st.hist.unshift({id:it2.id,time:nowHM(),text:'已知悉並歸檔'});
+        st.popup=null;st.confirmAct=null;
+        render(root,st);syncPopup(root,st);
+        toast(root,st,'已知悉：'+it2.title);
+      }else{
+        var done=act2.label.indexOf('延後')===0?'已延後':'已處理';
+        st.executed[key]=done;
+        st.hist.unshift({id:it2.id,time:nowHM(),text:'按「'+act2.label+'」→ '+done+'（mockup 示意）'});
+        render(root,st);syncPopup(root,st);
+        toast(root,st,done+'：'+act2.label);
+      }
+    }
+    else if(a==='act-confirm'){
+      var cf=st.confirmAct;if(!cf)return;
+      var it3=findItem(cf.id);var act3=findAction(it3,cf.aid);if(!act3)return;
+      st.executed[cf.id+':'+cf.aid]='已執行';
+      st.hist.unshift({id:cf.id,time:nowHM(),text:'確認「'+act3.label+'」→ 呼叫 '+act3.svc+'('+act3.target+') 成功（mockup 示意，未實際呼叫）'});
+      st.confirmAct=null;
+      render(root,st);syncPopup(root,st);
+      toast(root,st,'已執行：'+act3.label+'（mockup 示意）');
+    }
+    else if(a==='act-cancel'){st.confirmAct=null;render(root,st);syncPopup(root,st);}
+    else if(a==='reply-chip'){
+      var rid=el.getAttribute('data-id');st.draft[rid]=el.getAttribute('data-text');render(root,st);syncPopup(root,st);
+    }
+    else if(a==='reply-send'){
+      var rid2=el.getAttribute('data-id');
+      var txt=(st.draft[rid2]||'').trim();
+      if(!txt){toast(root,st,'請先輸入指示內容（或點上方例項 chip）');return;}
+      st.replies[rid2]='queued';render(root,st);syncPopup(root,st);
+      toast(root,st,'已送出指示：request_ai（linked 本訊息）— 示意');
+      setTimeout(function(){if(st.replies[rid2]==='queued'){st.replies[rid2]='processing';render(root,st);syncPopup(root,st);}},1200);
+      setTimeout(function(){if(st.replies[rid2]==='processing'){st.replies[rid2]='done';render(root,st);syncPopup(root,st);toast(root,st,'AI 結果已回報進 feed（示意：queued→處理中→done 閉環）');}},3200);
+    }
+    else if(a==='to-chat'){
+      var rid4=el.getAttribute('data-id');
+      st.chat[rid4]='session-'+('000'+Math.floor(Math.random()*9000+1000)).slice(-4);
+      st.hist.unshift({id:rid4,time:nowHM(),text:'帶入 AI 對話：上下文包寫入新 session（示意）'});
+      render(root,st);syncPopup(root,st);
+      toast(root,st,'已帶入對話 session（示意）：訊息、設備快照、動作歷史、指示全部寫入；agent 可讀取即時狀態並執行、結論可回報進 feed');
+    }
+    else if(a==='chat-rejoin'){toast(root,st,'重新加入本訊息的對話 session（示意：'+(st.chat[el.getAttribute('data-id')]||'')+'）');}
+  }
+
+  function wire(root,st){
+    root.addEventListener('click',function(e){
+      var el=e.target.closest('[data-action]');
+      if(el)handleAction(root,st,el);
+    });
+  }
+
+  var VARIANTS=[[440,'桌面'],['320','窄卡'],['240','最小']];
+  var stage=document.getElementById('stage');
+  VARIANTS.forEach(function(v){
+    var sec=document.createElement('section');
+    sec.className='variant';
+    sec.innerHTML='<h2>'+v[1]+'<span class="w">'+v[0]+'px</span></h2>';
+    var host=document.createElement('div');
+    sec.appendChild(host);
+    stage.appendChild(sec);
+    var card=document.createElement('div');
+    card.className='ai-feed-card';
+    card.style.width=v[0]+'px';
+    host.appendChild(card);
+    var st=newState();
+    ALL_STATES.push(st);
+    // pre-seed: first card shows one acknowledged item so the section is visible
+    if(v[0]===440){st.acked['a0']=ACKED0[0];st.ackTimes['a0']='07:20';st.ackCount=1;}
+    render(card,st);
+    wire(card,st);
+  });
+
+  document.addEventListener('input',function(e){
+    var t=e.target;
+    if(t&&t.getAttribute&&t.getAttribute('data-draft-for')){
+      ALL_STATES.forEach(function(st){st.draft[t.getAttribute('data-draft-for')]=t.value;});
+    }
+  });
+
+  var tt=document.getElementById('themeToggle');
+  tt.addEventListener('click',function(){
+    var b=document.body;
+    var dark=b.getAttribute('data-theme')==='dark';
+    b.setAttribute('data-theme',dark?'light':'dark');
+    tt.textContent=dark?'深色主題':'淺色主題';
+  });
+})();
+</script>
+</body>
+</html>

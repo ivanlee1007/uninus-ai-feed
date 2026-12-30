@@ -1,0 +1,278 @@
+# UNiNUS AI Feed — 設計規範（SPEC）
+
+> 版本：v1.0（設計凍結）・ 2026-12-30
+> 狀態：P1 後端已實作（本 repo），前端 P1 已實作待 .223 驗證
+> 關聯：[hermes-ha-addon](https://github.com/WolframRavenwolf/hermes-ha-addon)（AI 後端）、
+> [hermes-ha-integration](https://github.com/WolframRavenwolf/hermes-ha-integration)（會話連續性佐證）、
+> [ha-notification-center](https://github.com/ivanlee1007/ha-notification-center)（鏡像橋物件）
+
+---
+
+## 1. 專案定位與目標
+
+讓 AI agent（Hermes Agent ＋本地端 LLM，經 hermes-ha-addon 運行）能**隨時**把農場診斷與
+各式訊息寫入 Home Assistant，並由三個層級觸達使用者：
+
+1. **卡片層**（Lovelace 卡片）：農場場內的管理面——完整 feed、篩選、已知悉、還原、清除、
+   動作按鈕、回覆 AI、帶入 AI 對話、動作歷史。
+2. **全域通知層**（瀏覽器級模組）：任何 HA 頁面都看得到——緊急訊息置中對話框、
+   警告／資訊右上提示條堆疊。
+3. **鈴鐺層**（persistent_notification）：跨重整、跨分頁、可稽核的最後防線。
+
+反向通道：使用者可以從任何訊息**回覆 AI（客制指示）**（一次性任務）或
+**帶入 AI 對話**（多輪長對話 session），形成 feed→AI→feed 閉環。
+
+## 2. 架構總覽
+
+```
+┌────────────────────────── Home Assistant (.223) ──────────────────────────┐
+│                                                                            │
+│  uninus_ai_feed 整合（本 repo）                                             │
+│  ├─ 服務層：post_message / acknowledge / snooze / restore / clear /        │
+│  │          request_ai          ← agent・automation・手動 共用單一寫入路徑   │
+│  ├─ 儲存層：FeedStore（HA Store 持久化、環形緩衝、dedupe_key 就地更新）      │
+│  ├─ WS API：list / snapshot / execute_action / start_chat                  │
+│  ├─ 實體層：sensor.uninus_ai_feed・binary_sensor 緊急訊息/任何未結訊息        │
+│  ├─ 鈴鐺層：persistent_notification（緊急/警告自動建立、結案自動解除）         │
+│  ├─ 模組註冊：frontend.add_extra_js_url → www/uninus_ai_feed_notify.js      │
+│  └─ 鏡像橋（軟依賴）：→ ha_notification_center.push_notification            │
+│                                                                            │
+│  前端                                                                        │
+│  ├─ 全域通知模組（任何頁面）：置中對話框＋提示條堆疊＋回覆 AI＋帶入對話          │
+│  └─ Lovelace 卡片（uninus-ai-feed-card）：完整管理面                         │
+└────────────────────────────────────────────────────────────────────────────┘
+        ▲ REST/WS（post_message 等）              │ request_ai 推送（/v1/）
+        │                                        ▼
+┌───────────────────┐                  ┌──────────────────────────┐
+│ Hermes Agent      │◀── 結果回報 ───────│ hermes-ha-addon          │
+│ （本地端 LLM）     │    post_message   │ ・/v1/ OpenAI 相容 API    │
+│ ・cron 排程健檢    │                  │ ・X-Hermes-Session-Id     │
+│ ・plugin 工具     │                  │ ・Webapp（對話窗口）        │
+└───────────────────┘                  └──────────────────────────┘
+```
+
+**單一寫入路徑原則**：agent、automation、手動全部走同一組整合服務；所有寫入經過同一條
+後端驗證（嚴重性/分類列舉、尺寸上限、動作白名單＋黑名單＋目標限 entity_refs＋確認文字）。
+
+## 3. 決策記錄（A–L，全數使用時凍結）
+
+| # | 決策 | 內容 | 理由/備註 |
+|---|------|------|-----------|
+| A | 色票語系 | 沿用現有 UNiNUS 卡片語系 | 不另發明；mockup 已驗收 |
+| B | 分類 | 六類：灌溉/環境/設備/病蟲害/AI 洞察/系統，開放列舉可加 | 覆蓋農場診斷光譜 |
+| C | 橫幅 | 預設收合＋「+N」展開 | 使用者偏好 compact UI |
+| D | 診斷按鈕 | 卡片標題列「請 AI 立即診斷」，管理員限定 | request_ai 全場健檢 |
+| E | 已收悉區 | 還原按鈕放著 | 誤觸救回 |
+| F | 觸控目標 | 按鈕 ≥44px（實作 ≥34–36px＋間距，.223 實機複驗幾何） | 行動裝直觸 |
+| G | 彈層政策 | Options「彈層政策」逐級可調（對話框/提示條/關） | 使用者可調整是否要彈 |
+| H | 設備控制 | 窄白名單起步（灌溉/除濕/風機類服務），Options 逐項擴充；黑名單硬編碼 | AI 是本地端 LLM，誤判機率高→邊界窄起步 |
+| I | 呈現分流 | 緊急＝置中對話框；警告以下＝右上提示條堆疊 | 嚴重性分層不打擾 |
+| J | 載入重現 | 不要（重整/載入不自動彈未結緊急） | 鈴鐺＋卡片已 sufficient |
+| K | 延後時數 | 預設 1 小時，可改 2/8（Options 亦可改預設） | snooze 語意 |
+| L | 對話窗口 | **混合**：預設 Hermes Webapp 新窗口（方案 1）；HA 內建「AI 對話」面板列二期（方案 2） | 零聊天 UI 開發起步、功能完整 |
+| Q1 | automation 可呼叫 | 是——所有服務註冊進 services.yaml＋服務描述；binary_sensor 可當觸發器 | 統一服務路徑 |
+| Q2 | 人工反向觸發 | 是——request_ai 通道（卡片 ⚡/回覆 AI/automation 排程皆可觸發）；推送（/v1/）＋輪詢雙路 | agent→HA 方向已通 |
+| Q3 | 卡片仍存在 | 是——三層的第①層管理面，與彈窗互補不取代 | — |
+| Q4 | 與 ha-notification-center 重疊 | 重疊僅在 feed 管理層（四到五成）；**定案路線 1**：獨立整合＋緊急訊息鏡像橋（軟依賴、Options 開關），不改動 notification-center 程式碼；長期收斂為 **UNiNUS Notification Hub**（v2 願景） | 見 §9 |
+
+## 4. 資料模型
+
+### 4.1 訊息項目（type=message）
+
+```json
+{
+  "id": "193f2a4c6d0-xxxxxxxxxx",
+  "type": "message",
+  "status": "active | snoozed | acknowledged | cleared | expired",
+  "severity": "info | warning | critical",
+  "category": "irrigation | climate | device | pest | insight | system",
+  "title": "Z2 土壤濕度持續下降",
+  "body_md": "根區濕度 6 小時內自 31% 降至 24%…（支援 Markdown，上限 8000 字元）",
+  "source": {"kind": "agent | cron | automation | manual", "name": "Hermes Agent"},
+  "entity_refs": ["sensor.soil_moisture_z2", "switch.irrigation_z2"],
+  "dedupe_key": "soil_low:z2",
+  "ttl_hours": 72,
+  "expires_at": "2027-01-02T12:00:00+08:00",
+  "actions": [
+    {"id": "a1", "kind": "actuate", "label": "現在灌溉 Z2",
+     "service": "switch.turn_on", "target": "switch.irrigation_z2",
+     "confirm_text": "即將開啟 switch.irrigation_z2"},
+    {"id": "a2", "kind": "ack", "label": "已知悉"},
+    {"id": "a3", "kind": "feedback", "label": "回報處理結果"},
+    {"id": "a4", "kind": "link", "label": "開啟裝置頁", "url": "https://…"},
+    {"id": "a5", "kind": "snooze", "label": "延後"}
+  ],
+  "history": [{"time": "11:59", "actor": "ivan", "text": "確認「現在灌溉 Z2」→ 呼叫 switch.turn_on(switch.irrigation_z2) 成功"}],
+  "created_at": "…", "updated_at": "…", "update_count": 1
+}
+```
+
+**dedupe_key 就地更新**：同鍵的 active/snoozed 項目再次 post 時**更新內容**（updated_at、
+update_count+1、重設 expires_at）而不是新增訊息；前端以 id+updated_at 做打擾去重。
+
+### 4.2 處理請求（type=request）
+
+```json
+{
+  "id": "…", "type": "request",
+  "status": "queued | processing | done | failed",
+  "title": "回覆 AI：Z2 土壤濕度持續下降",
+  "prompt": "幫我把 Z2 灌溉 20 分鐘，兩小時後覆測",
+  "linked_item_id": "…",
+  "history": […]
+}
+```
+
+### 4.3 上下文包（帶入 AI 對話）
+
+`runtime.build_context_bundle()` 組合：訊息（嚴重性/標題/時間/來源/分類）＋內文摘要＋
+相關設備與**當下狀態快照**＋相關訊息（同 dedupe_key 家族）＋動作歷史＋使用者指示（輸入框
+內容）＋農場情境（Options `farm_context`）＋結尾指示語。以 `X-Hermes-Session-Id` 前置寫入
+新 session（若已設定 Hermes 端點），並回傳 session 編號與 Webapp URL。
+
+## 5. 服務、WS 指令、事件、實體
+
+### 5.1 服務（`services.yaml` 有完整描述）
+
+| 服務 | 用途 | 關鍵欄位 |
+|------|------|----------|
+| `uninus_ai_feed.post_message` | 唯一寫入路徑 | title*、severity、category、body_md、entity_refs、dedupe_key、ttl_hours、actions、source |
+| `uninus_ai_feed.acknowledge` | 已知悉（解除鈴鐺/鏡像） | item_id 或 dedupe_key 或 all_active |
+| `uninus_ai_feed.snooze` | 延後 | item_id*、hours（1/2/8/24，預設取 Options） |
+| `uninus_ai_feed.restore` | 已收悉還原（E） | item_id* |
+| `uninus_ai_feed.clear` | 清除 | item_id 或 all_acknowledged |
+| `uninus_ai_feed.request_ai` | AI 處理請求（D/回覆 AI/automation 共用） | prompt*、item_id、title |
+
+### 5.2 WebSocket 指令
+
+| 指令 | 用途 | 備註 |
+|------|------|------|
+| `uninus_ai_feed/list` | 卡片/模組取數 | 篩選＋limit；回傳 items/counts/policy/**is_admin** |
+| `uninus_ai_feed/snapshot` | 模組啟動快照 | counts、open_criticals、policy、is_admin、hermes_webapp_url |
+| `uninus_ai_feed/execute_action` | **設備控制唯一伺服器端路徑** | 管理員檢查（WS user context）＋白名單重驗證＋目標限 entity_refs＋實體存在檢查＋記入動作歷史 |
+| `uninus_ai_feed/start_chat` | 帶入 AI 對話（L） | 建上下文包＋session 前置寫入＋回傳 session_id/webapp_url/context_md |
+
+### 5.3 事件
+
+- `uninus_ai_feed_event`：`{op, item(摘要), detail?}`；op ∈ posted / updated / acknowledged /
+  snoozed / restored / cleared / expired / action_executed / chat_started / request_queued /
+  request_status。卡片與全域模組以此驅動即時更新。
+- 實體：`sensor.uninus_ai_feed`（state＝active 數；屬性含各級計數/最後更新/最新 5 筆摘要）、
+  `binary_sensor.uninus_ai_critical`、`binary_sensor.uninus_ai_feed_any`（automation 觸發器，Q1）。
+
+## 6. 安全模型（決策 H 的完整實作）
+
+1. **寫入驗證**（post_message 時）：動作 kind 列舉；`actuate` 必須同時滿足
+   ①服務符合白名單（Options `device_allowlist`，預設 switch/fan 開關類）
+   ②不在硬編碼黑名單（homeassistant.*、hassio.*、update.*、shell_command.*、water_heater.* 等，
+   **黑名單優先於白名單**）③目標必須在該訊息的 entity_refs 內 ④必須有 confirm_text。
+   任一不合 → 整則 payload 拒收（ServiceValidationError）。
+2. **按壓時重驗證**（execute_action WS）：管理員檢查（WS context user→is_admin）、
+   白名單以**當下** Options 重算、目標限 entity_refs、實體存在檢查；全部通過才呼叫服務；
+   成敗都記入該訊息動作歷史（稽核）。
+3. **意圖區分**：使用者輸入的文字＝使用者意圖（agent 以其權杖執行＋稽核）；
+   AI 提議的按鈕＝模型輸出（受上述白名單約束）。可選「確認模式」：高危操作 agent 只提議
+   不執行，由使用者按確認按鈕（P2）。
+4. **權杖**：agent 用專用、可撤銷的 long-lived access token（只給本整合所需服務權限）。
+5. **前端渲染**：所有項目文字以 textContent 建立（結構上免疫 XSS）；body_md P1 以純文字
+   呈現（Markdown 渲染列 P2，實作時必須 sanitize）。
+6. **關閉≠已知悉**：對話框關閉/提示條消失不改 status；只有明確按「已知悉」或延後才變更。
+
+## 7. AI 接入（hermes-ha-addon ＋本地端 LLM）
+
+- **寫入方向（agent→HA）**：add-on 既有 `hass_url`＋`homeassistant_token`，agent 直接
+  REST `POST /api/services/uninus_ai_feed/post_message`。建議加一支 plugin 工具＋skill
+  紀律（標題簡短、severity 正確、entity_refs 帶齊、dedupe_key 沿用）。
+- **排程健檢**：add-on cron（30–60 分鐘）跑全場檢查→post_message。
+- **request_ai 送達**：設定 `hermes_base_url` 時，整合背景推送到
+  `{base}/v1/chat/completions`（OpenAI 相容，帶 system 指示＋上下文包＋請求）；
+  未設定或失敗時保持 queued，等 agent 輪詢或手動處理（雙路容錯）。
+- **結果閉環**：agent 處理完以 post_message 回報（建議沿用同一 dedupe_key 就地更新），
+  request 狀態以事件回前端（已排隊→處理中→已完成）。
+
+## 8. 帶入 AI 對話（L：混合）
+
+- 四處觸發點：緊急對話框、卡片項目明細、完整視圖、橫幅——「💬 帶入 AI 對話」。
+- 流程：先顯示**上下文包預覽**（§4.3）→ 確認 → `start_chat` 建 session（前置寫入）→
+  複製上下文到剪貼簿＋開啟 Webapp（若已設定 URL）→ 項目上留「繼續對話（session-xxxx）」入口。
+- **方案 1（預設）**：Hermes Webapp 新窗口（`hermes_webapp_url`）——功能完整、零聊天 UI 開發。
+  直接指定 session 的 deep link 格式待 .223 實機確認；不支援時後備：agent 在 session 內
+  開場認領＋卡片顯示 session 編號。
+- **方案 2（二期）**：HA 內建「AI 對話」面板（側邊欄、session 清單＋聊天視圖），
+  管線已被 hermes-ha-integration 證明（串流回應、`X-Hermes-Session-Id` 複用）。
+
+## 9. ha-notification-center 鏡像橋（Q4 路線 1）
+
+- notification-center 是**狀態驅動**通知中心（binary_sensor 來源、自動解除、延後、
+  緊急重複推送、Email/手機推送）；本整合是**訊息驅動** AI 診斷 feed。重疊僅在
+  feed 管理層（三級分類/已知悉/延後/自動過期/卡片顯示）。
+- **鏡像橋**：Options `mirror_enabled` 開啟後，緊急/警告訊息額外呼叫
+  `ha_notification_center.push_notification`（source_id=`ai_feed_<id>`、auto_clear 對映 TTL），
+  借用其手機/Email/重複推送通道；**軟依賴**——notification-center 未安裝/未載入時只記
+  debug log，不影響主流程。**不改動 notification-center 一行程式碼**。
+- **長期願景（v2）**：統一為 **UNiNUS Notification Hub**——本整合為 AI 訊息源之一，
+  與 notification-center 等源斂聚到統一 Hub（屆時鏡像橋轉正為 Hub 適配器）。
+
+## 10. 前端實作
+
+- **全域通知模組**（`www/uninus_ai_feed_notify.js`）：經 `frontend.add_extra_js_url` 註冊，
+  任何 HA 頁面載入。訂閱 `uninus_ai_feed_event`；依 Options 彈層政策分流
+  （緊急→置中對話框；警告/資訊→右上提示條堆疊：最多 3 則、12 秒自動消失、懸停暫停、
+  點擊升級置中）；對話框含動作按鈕（actuate 需確認框顯示精確 service+target）、
+  回覆 AI 區、帶入 AI 對話區、關閉（X/ESC/遮罩，關閉≠已知悉）；不搶焦點（使用者在輸入時
+  延遲 10 秒）；J=off：載入不自動彈（僅快照供政策/管理員狀態）。
+- **卡片**（`www/uninus_ai_feed_card.js`，`uninus-ai-feed-card`）：標題列（含 ⚡ 診斷按鈕，
+  管理員限定）、緊急橫幅收合＋N、嚴重性/分類篩選 chips、清單（展開→內文/實體 chips/
+  動作/回覆 AI/帶入對話/動作歷史）、已收悉區（還原＋全部清除 inline 確認）、事件驅動＋
+  60 秒輪詢（generation guard 防 stale render）。Lovelace resource：
+  `/uninus_ai_feed/uninus_ai_feed_card.js?v=<VERSION>`（type: module）。
+  自動註冊 resource 列 P2（需先對 .223 的 HA 2026.12.3 resource manager API 實機驗證，
+  避免重蹈 dashboard 配置覆蓋事故）。
+
+## 11. 儲存與生命週期
+
+- HA Store 持久化（`uninus_ai_feed_feed`）；active 上限 200、已結案上限 500（環形緩衝，
+  最舊已結案先丟）；TTL 預設 72 小時（Options 可改 1–720）；maintenance 每 15 分鐘＋
+  載入時執行一次：過期→expired（解除鈴鐺）＋緩衝修剪。
+- snooze 不延長 TTL（絕對過期語義）；restore 只允許已已知悉→active。
+- 原子性：每次變更後 `async_save()`；Store 寫失敗會拋錯（不靜默吞掉）。
+
+## 12. 實作狀態與階段
+
+- **P1（本 repo，已提交）**：後端全量（const/validation/storage/runtime/api/__init__/
+  config_flow/sensor/binary_sensor/services.yaml/translations）；前端 P1（全域模組＋卡片）；
+  單元測試 17 支（驗證/安全核心）。
+- **P1.5（下一步）**：.223 部署驗證（HACS→重啟→REST/WS 探針→實體→彈窗 E2E→鏡像橋 E2E；
+  視覺驗證交使用者瀏覽器）；Hassfest/pytest（HA dev 環境）。
+- **P2**：Markdown 渲染（sanitize）、Lovelace resource 自動註冊、HA 內建 AI 對話面板（方案 2）、
+  確認模式（高危操作提議制）、Webapp deep link、rate limit、多農場/多作物綁定。
+- **P3（v2 願景）**：UNiNUS Notification Hub 統一層。
+
+## 13. 驗證計畫（.223，僅此環境）
+
+1. HACS 自訂 repo 安裝（或手動複製 custom_components＋www）→ 重啟（Supervised：
+   `homeassistant.restart` 可用）。
+2. REST/WS 探針：post_message（各嚴重性＋dedupe 就地更新＋非法 payload 拒收）、
+   acknowledge/snooze/restore/clear、request_ai（無端點→queued；有端點→processing）、
+   execute_action（非管理員拒絕、黑名單拒絕、目標外拒絕、正常路徑＋歷史）。
+3. 實體狀態與事件 fires 查核（WS 讀回為準）。
+4. 前端：模組加載（任何頁面）、政策分流、對話框/提示條行為、卡片渲染與互動——
+   視覺驗證交使用者瀏覽器（agent session 無法渲染 lovelace 視圖，既有教訓）。
+5. 鏡像橋：開 mirror_enabled＋notification-center 在場→push 到達；移除→主流程不受影響。
+
+## 14. Mockup 索引（設計產物，已驗收）
+
+| 檔案 | 內容 |
+|------|------|
+| `docs/mockups/card-v0.2.html` | 卡片層完整原型（橫幅/chips/清單/動作/回覆 AI/帶入對話/已收悉/清除/POPUP/定案記錄） |
+| `docs/mockups/global-notify-v0.4.html` | 全域通知層原型（對話框/提示條堆疊/政策/延後 chips/鈴鐺/回覆區/上下文包預覽/定案記錄） |
+
+兩檔皆為淺/深雙主題、440/320/240px 響應式、零溢出驗證通過。
+
+## 15. 已知限制與後續功課
+
+- body_md 以純文字呈現（Markdown 渲染＋sanitize 列 P2）。
+- Webapp deep link（直接指定 session）格式待實機確認。
+- Lovelace resource 自動註冊未做（防覆蓋事故，先手動＋文件）。
+- rate limit／多農場綁定／確認模式列 P2。
+- 卡片 P1 未含完整 POPUP 時間軸（以展開＋動作歷史替代，P1.5 対齊 mockup）。

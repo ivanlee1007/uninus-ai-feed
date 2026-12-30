@@ -1,0 +1,798 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>uninus-ai-feed 瀏覽器級全域通知 mockup（原型 v0.4・待批准）</title>
+<style>
+  :root{
+    --page-bg:#eef0f4; --card-bg:#ffffff; --card-border:rgba(15,23,42,.10);
+    --shadow:0 1px 2px rgba(15,23,42,.10), 0 6px 16px rgba(15,23,42,.08);
+    --text:#1c1e21; --text-2:#5b6370; --text-3:#667085;
+    --divider:#e6e8ec; --chip-bg:#f1f3f6; --chip-bg-hover:#e6eaf0; --surface-2:#f7f8fa;
+    --accent:#3d7a46; --accent-2:#5d9c66;
+    --crit:#c62828; --crit-text:#c62828; --crit-bg:#fdecea; --crit-br:#f0b4ae;
+    --warn:#e65100; --warn-bg:#fff4e5; --warn-br:#f5cf9a;
+    --info:#0277bd; --info-bg:#e8f2fb; --info-br:#aed3f0;
+    --ok:#2e7d32;
+    --shell-side:#232a36; --shell-side-text:#c6cdd8; --shell-side-active:#31405a;
+  }
+  body[data-theme="dark"]{
+    --page-bg:#111318; --card-bg:#1b1e24; --card-border:rgba(255,255,255,.09);
+    --shadow:0 1px 2px rgba(0,0,0,.5), 0 8px 20px rgba(0,0,0,.35);
+    --text:#e8eaed; --text-2:#a7aeb9; --text-3:#98a0ae;
+    --divider:#2a2e37; --chip-bg:#252932; --chip-bg-hover:#2f343e; --surface-2:#22262e;
+    --accent:#7cb342; --accent-2:#9ccc65;
+    --crit:#ef5350; --crit-text:#ff8a80; --crit-bg:rgba(239,83,80,.14); --crit-br:rgba(239,83,80,.40);
+    --warn:#ffb74d; --warn-bg:rgba(255,167,38,.12); --warn-br:rgba(255,167,38,.35);
+    --info:#4fc3f7; --info-bg:rgba(79,195,247,.12); --info-br:rgba(79,195,247,.35);
+    --ok:#81c784;
+    --shell-side:#171b22; --shell-side-text:#9aa3b0; --shell-side-active:#263042;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0}
+  body{background:var(--page-bg);color:var(--text);
+    font:13px/1.5 "Noto Sans TC","PingFang TC","Microsoft JhengHei",system-ui,sans-serif;
+    -webkit-font-smoothing:antialiased}
+  button{font:inherit;color:inherit}
+
+  .page-head{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;padding:22px 26px 6px}
+  .page-head h1{margin:0;font-size:18px;font-weight:700}
+  .proto-tag{display:inline-block;margin-left:8px;padding:1px 8px;border-radius:999px;font-size:11px;font-weight:600;
+    color:var(--warn);background:var(--warn-bg);border:1px solid var(--warn-br);vertical-align:2px;white-space:nowrap}
+  .page-head .note{margin:4px 0 0;font-size:12.5px;color:var(--text-2);max-width:920px}
+  #themeToggle{border:1px solid var(--card-border);background:var(--card-bg);border-radius:999px;
+    padding:7px 14px;font-size:12.5px;cursor:pointer;box-shadow:var(--shadow);white-space:nowrap}
+
+  .decided{display:flex;gap:10px;flex-wrap:wrap;padding:12px 26px 0;max-width:1280px}
+  .decided .d{flex:1 1 240px;background:var(--card-bg);border:1px solid var(--card-border);border-left:3px solid var(--ok);
+    border-radius:10px;padding:8px 12px;font-size:11.5px;color:var(--text-2);line-height:1.6;box-shadow:var(--shadow)}
+  .decided .d b{color:var(--text)}
+
+  .layers{display:flex;gap:12px;flex-wrap:wrap;padding:12px 26px 4px;max-width:1280px}
+  .layer{flex:1 1 260px;background:var(--card-bg);border:1px solid var(--card-border);border-radius:12px;
+    padding:10px 14px;box-shadow:var(--shadow)}
+  .layer h4{margin:0 0 4px;font-size:12.5px;font-weight:700}
+  .layer p{margin:0;font-size:11.5px;color:var(--text-2);line-height:1.6}
+  .layer .tag{display:inline-block;margin-left:6px;padding:0 7px;border-radius:999px;font-size:10px;font-weight:700;
+    background:var(--info-bg);color:var(--info);border:1px solid var(--info-br);vertical-align:1px}
+  .layer code{font:10.5px ui-monospace,Consolas,monospace;background:var(--chip-bg);border:1px solid var(--divider);border-radius:4px;padding:0 4px}
+
+  .demo-bar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;padding:12px 26px 0;max-width:1280px}
+  .demo-lbl{font-size:12px;color:var(--text-3);font-weight:600}
+  .demo-btn{border:1px solid var(--card-border);background:var(--card-bg);border-radius:999px;padding:6px 13px;
+    font-size:12px;font-weight:600;cursor:pointer;box-shadow:var(--shadow);color:var(--text-2)}
+  .demo-btn:hover{background:var(--chip-bg);color:var(--text)}
+
+  .scene-note{margin:10px 26px 0;padding:7px 12px;border:1px dashed var(--text-3);border-radius:9px;
+    font-size:12px;color:var(--text-2);max-width:1280px}
+
+  /* ---- simulated HA app shell ---- */
+  .shell-wrap{padding:12px 26px 20px;max-width:1280px}
+  .app-shell{display:flex;height:560px;border-radius:14px;overflow:hidden;border:1px solid var(--card-border);
+    box-shadow:var(--shadow);background:var(--page-bg)}
+  .sidebar{flex:0 0 210px;background:var(--shell-side);color:var(--shell-side-text);display:flex;flex-direction:column;padding:10px 8px}
+  .side-logo{display:flex;align-items:center;gap:8px;padding:8px 10px 14px;color:#fff;font-weight:700;font-size:13px}
+  .side-logo .orb{width:22px;height:22px;border-radius:50%;background:linear-gradient(135deg,#41bdf5,#7cb342)}
+  .side-item{display:flex;align-items:center;gap:10px;padding:9px 12px;border-radius:9px;font-size:12.5px;cursor:default;white-space:nowrap}
+  .side-item.active{background:var(--shell-side-active);color:#fff;font-weight:600;box-shadow:inset 0 0 0 1px rgba(255,255,255,.14)}
+  .side-item .gl{width:18px;text-align:center;opacity:.9}
+  .app-main{flex:1 1 auto;min-width:0;display:flex;flex-direction:column}
+  .topbar{flex:0 0 auto;display:flex;align-items:center;gap:12px;padding:0 16px;height:52px;
+    background:var(--card-bg);border-bottom:1px solid var(--divider)}
+  .topbar .burger{font-size:16px;color:var(--text-2)}
+  .topbar .ptitle{font-size:15px;font-weight:700}
+  .topbar .spacer{flex:1 1 auto}
+  .bellbtn{position:relative;width:36px;height:36px;border:none;background:transparent;border-radius:9px;cursor:pointer;
+    display:flex;align-items:center;justify-content:center;color:var(--text-2)}
+  .bellbtn:hover{background:var(--chip-bg)}
+  .bellbtn svg{width:19px;height:19px;stroke:currentColor;fill:none;stroke-width:1.8}
+  .bell-badge{position:absolute;top:2px;right:1px;min-width:15px;height:15px;border-radius:999px;background:var(--crit);
+    color:#fff;font-size:9.5px;font-weight:700;display:flex;align-items:center;justify-content:center;padding:0 3px;
+    border:2px solid var(--card-bg)}
+  .avatar{width:30px;height:30px;border-radius:50%;background:linear-gradient(135deg,var(--accent),var(--accent-2));
+    color:#fff;font-size:12px;font-weight:700;display:flex;align-items:center;justify-content:center}
+  .page-body{flex:1 1 auto;overflow-y:auto;padding:16px}
+  .hist-card{background:var(--card-bg);border:1px solid var(--card-border);border-radius:12px;overflow:hidden}
+  .hist-title{padding:10px 14px;font-size:12.5px;font-weight:700;border-bottom:1px solid var(--divider)}
+  .hist-row{display:flex;gap:12px;padding:8px 14px;border-bottom:1px solid var(--divider);font-size:12px;align-items:baseline}
+  .hist-row:last-child{border-bottom:none}
+  .hist-row .ht{flex:0 0 auto;color:var(--text-3);font-variant-numeric:tabular-nums;white-space:nowrap}
+  .hist-row .he{flex:0 0 auto;font:11px ui-monospace,Consolas,monospace;color:var(--info);white-space:nowrap}
+  .hist-row .hv{flex:1 1 auto;min-width:0;color:var(--text-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .skel{display:flex;gap:12px;padding:9px 14px;border-bottom:1px solid var(--divider)}
+  .skel .b{height:9px;border-radius:5px;background:var(--chip-bg)}
+
+  /* ---- center dialog (critical / escalated) ---- */
+  .gp-mask{position:fixed;inset:0;background:rgba(10,12,16,.45);z-index:900;
+    display:flex;align-items:center;justify-content:center;padding:24px}
+  .gp-popup{width:min(500px,100%);max-height:88vh;overflow-y:auto;background:var(--card-bg);
+    border:1px solid var(--card-border);border-radius:14px;box-shadow:0 16px 48px rgba(0,0,0,.4);color:var(--text)}
+  .gp-head{display:flex;align-items:center;gap:9px;padding:13px 16px 9px}
+  .gp-dot{flex:0 0 auto;width:10px;height:10px;border-radius:50%;background:var(--crit);animation:gpPulse 2s infinite}
+  @keyframes gpPulse{0%{box-shadow:0 0 0 0 rgba(239,83,80,.45)}70%{box-shadow:0 0 0 7px rgba(239,83,80,0)}100%{box-shadow:0 0 0 0 rgba(239,83,80,0)}}
+  @media (prefers-reduced-motion:reduce){.gp-dot{animation:none}}
+  .gp-sev{flex:0 0 auto;padding:1px 8px;border-radius:999px;font-size:10.5px;font-weight:700;
+    background:var(--crit-bg);color:var(--crit-text);border:1px solid var(--crit-br);white-space:nowrap}
+  .gp-title{flex:1 1 auto;min-width:0;font-size:15px;font-weight:700;line-height:1.35;color:var(--crit-text)}
+  .gp-popup.sev-warning .gp-dot{background:var(--warn);animation:none}
+  .gp-popup.sev-warning .gp-sev{background:var(--warn-bg);color:var(--warn);border-color:var(--warn-br)}
+  .gp-popup.sev-warning .gp-title{color:var(--text)}
+  .gp-popup.sev-info .gp-dot{background:var(--info);animation:none}
+  .gp-popup.sev-info .gp-sev{background:var(--info-bg);color:var(--info);border-color:var(--info-br)}
+  .gp-popup.sev-info .gp-title{color:var(--text)}
+  .gp-x{flex:0 0 auto;width:30px;height:30px;border:none;background:transparent;border-radius:8px;cursor:pointer;
+    color:var(--text-3);font-size:14px}
+  .gp-x:hover{background:var(--chip-bg);color:var(--text)}
+  .gp-meta{display:flex;flex-wrap:wrap;gap:5px;padding:0 16px}
+  .gp-body{padding:10px 16px 0;font-size:13px;line-height:1.7}
+  .gp-sec{padding:12px 16px 0}
+  .gp-sec h4{margin:0 0 7px;font-size:11px;font-weight:700;color:var(--text-3);letter-spacing:.4px}
+  .gp-foot{padding:12px 16px 15px}
+  .badge{display:inline-block;border:1px solid var(--divider);background:var(--chip-bg);border-radius:5px;
+    padding:0 6px;font-size:10.5px;font-weight:600;color:var(--text-2);white-space:nowrap;line-height:1.6}
+  .badge.src-agent{border-color:var(--info-br);color:var(--info);background:var(--info-bg)}
+  .badge.q{border-color:var(--crit-br);color:var(--crit-text);background:var(--crit-bg);font-weight:700}
+  .ent{border:1px solid var(--divider);background:var(--chip-bg);border-radius:6px;padding:2px 7px;cursor:pointer;
+    font:11px ui-monospace,Consolas,monospace;color:var(--text-2)}
+  .ent:hover{background:var(--chip-bg-hover);color:var(--text)}
+  .gp-ents{display:flex;flex-wrap:wrap;gap:6px}
+  .gp-actions{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+  .act{border:1px solid var(--divider);background:var(--card-bg);border-radius:8px;padding:6px 12px;
+    font-size:12px;font-weight:600;cursor:pointer;min-height:32px;display:inline-flex;align-items:center;gap:5px}
+  .act:hover{background:var(--chip-bg)}
+  .act[disabled]{opacity:.45;cursor:default;filter:saturate(.35)}
+  .act.act-feedback{border-color:var(--ok);color:var(--ok)}
+  .act.act-feedback:hover{background:rgba(46,125,50,.10)}
+  .act.act-actuate{border-color:var(--info);color:var(--info)}
+  .act.act-actuate:hover{background:var(--info-bg)}
+  .act-note{flex:1 0 100%;font-size:10.5px;color:var(--text-3);font-style:italic}
+  .gp-confirm{margin-top:8px;padding:9px 11px;border:1px solid var(--warn-br);background:var(--warn-bg);border-radius:9px}
+  .gp-confirm p{margin:0 0 8px;font-size:12px}
+  .gp-confirm .row{display:flex;gap:8px}
+  .btn{border:1px solid var(--divider);background:var(--card-bg);border-radius:8px;padding:6px 13px;
+    font-size:12.5px;font-weight:600;cursor:pointer;min-height:32px}
+  .btn:hover{background:var(--chip-bg)}
+  .btn.danger{background:var(--crit);border-color:var(--crit);color:#fff}
+  .btn.danger:hover{filter:brightness(1.08)}
+  .admin-note{font-size:10.5px;color:var(--text-3);font-style:italic}
+  .sz-row{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:8px}
+  .sz-row .lbl{font-size:10.5px;color:var(--text-3);white-space:nowrap}
+  .sz-chip{border:1px solid var(--divider);background:var(--chip-bg);border-radius:999px;padding:3px 10px;
+    font-size:11px;font-weight:600;cursor:pointer;color:var(--text-2)}
+  .sz-chip:hover{background:var(--chip-bg-hover);color:var(--text)}
+  .sz-chip.def{border-color:var(--ok);color:var(--ok)}
+  .ai-reply{display:flex;flex-direction:column;gap:7px}
+  .ai-reply textarea{width:100%;min-height:56px;resize:vertical;border:1px solid var(--divider);border-radius:9px;
+    background:var(--surface-2);color:var(--text);font-size:12.5px;line-height:1.6;font-family:inherit;padding:8px 10px}
+  .ai-reply textarea:focus{outline:2px solid var(--accent);outline-offset:-1px}
+  .ai-reply-chips{display:flex;flex-wrap:wrap;gap:6px}
+  .ai-reply-row{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+  .ctx-bundle{margin-top:8px;padding:10px 12px;border:1px solid var(--info-br);background:var(--info-bg);border-radius:9px}
+  .ctx-bundle h5{margin:0 0 6px;font-size:11px;font-weight:700;color:var(--info)}
+  .ctx-bundle ul{margin:0;padding-left:16px}
+  .ctx-bundle li{font-size:11.5px;color:var(--text-2);margin:3px 0;line-height:1.55}
+  .ctx-bundle code{font:10.5px ui-monospace,Consolas,monospace}
+  .ctx-bundle .row{display:flex;gap:8px;margin-top:8px}
+  .ai-reply-status{font-size:11px;color:var(--text-2);display:inline-flex;align-items:center;gap:5px}
+  .ai-reply-status .spin{width:10px;height:10px;border-radius:50%;border:2px solid var(--info-br);
+    border-top-color:var(--info);animation:rpSpin 1s linear infinite}
+  @keyframes rpSpin{to{transform:rotate(360deg)}}
+  @media (prefers-reduced-motion:reduce){.ai-reply-status .spin{animation:none}}
+
+  /* ---- toast stack (warning / info) ---- */
+  .toast-stack{position:fixed;top:64px;right:20px;z-index:890;display:flex;flex-direction:column;gap:8px;
+    width:340px;max-width:calc(100vw - 32px)}
+  .toast{position:relative;background:var(--card-bg);border:1px solid var(--card-border);border-radius:12px;
+    box-shadow:0 10px 28px rgba(0,0,0,.28);padding:10px 12px 10px 16px;overflow:hidden;animation:toastIn .25s ease}
+  @keyframes toastIn{from{opacity:0;transform:translateX(24px)}to{opacity:1;transform:none}}
+  @media (prefers-reduced-motion:reduce){.toast{animation:none}}
+  .toast .t-bar{position:absolute;left:0;top:0;bottom:0;width:4px}
+  .toast.sev-warning .t-bar{background:var(--warn)}
+  .toast.sev-info .t-bar{background:var(--info)}
+  .toast .t-top{display:flex;align-items:center;gap:7px}
+  .toast .t-sev{flex:0 0 auto;padding:0 7px;border-radius:999px;font-size:10px;font-weight:700;white-space:nowrap}
+  .toast.sev-warning .t-sev{background:var(--warn-bg);color:var(--warn);border:1px solid var(--warn-br)}
+  .toast.sev-info .t-sev{background:var(--info-bg);color:var(--info);border:1px solid var(--info-br)}
+  .toast .t-title{flex:1 1 auto;min-width:0;font-size:12.5px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .toast .t-x{flex:0 0 auto;width:22px;height:22px;border:none;background:transparent;border-radius:6px;cursor:pointer;
+    color:var(--text-3);font-size:11px;line-height:1}
+  .toast .t-x:hover{background:var(--chip-bg);color:var(--text)}
+  .toast .t-body{margin-top:4px;font-size:11.5px;color:var(--text-2);
+    display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+  .toast .t-meta{margin-top:4px;font-size:10px;color:var(--text-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .toast .t-acts{display:flex;gap:6px;margin-top:8px}
+  .toast .t-act{flex:0 0 auto;border:1px solid var(--divider);background:var(--card-bg);border-radius:7px;
+    padding:3px 10px;font-size:11px;font-weight:600;cursor:pointer;min-height:26px}
+  .toast .t-act:hover{background:var(--chip-bg)}
+  .toast .t-act.ack{border-color:var(--ok);color:var(--ok)}
+  .toast .t-prog{position:absolute;left:0;bottom:0;height:2px;background:var(--warn);opacity:.55;
+    animation:toastProg 12s linear forwards}
+  .toast.sev-info .t-prog{background:var(--info)}
+  @keyframes toastProg{from{width:100%}to{width:0}}
+  .toast-stack.paused .t-prog{animation-play-state:paused}
+  .toast-more{align-self:flex-end;padding:4px 10px;border-radius:999px;background:var(--card-bg);
+    border:1px dashed var(--card-border);font-size:10.5px;color:var(--text-3)}
+
+  /* ---- re-open pill / bell panel / toast ---- */
+  .gp-pill{position:fixed;right:20px;bottom:20px;z-index:950;display:flex;align-items:center;gap:8px;
+    padding:9px 14px;border-radius:999px;background:var(--card-bg);border:1px solid var(--crit-br);
+    box-shadow:0 8px 24px rgba(0,0,0,.28);cursor:pointer;font-size:12.5px;font-weight:600;color:var(--text)}
+  .gp-pill:hover{border-color:var(--crit)}
+  .gp-pill .dot{width:9px;height:9px;border-radius:50%;background:var(--crit);animation:gpPulse 2s infinite}
+  .gp-pill b{color:var(--crit-text)}
+  .gp-bellpanel{position:fixed;top:64px;right:24px;z-index:960;width:360px;max-width:calc(100vw - 32px);
+    background:var(--card-bg);border:1px solid var(--card-border);border-radius:12px;box-shadow:0 14px 40px rgba(0,0,0,.3);
+    overflow:hidden}
+  .gp-bellhead{display:flex;align-items:baseline;gap:8px;padding:11px 14px;border-bottom:1px solid var(--divider)}
+  .gp-bellhead b{font-size:13px}
+  .gp-bellhead span{font-size:10.5px;color:var(--text-3)}
+  .gp-bellrow{display:flex;gap:9px;padding:10px 14px;border-bottom:1px solid var(--divider);cursor:pointer;align-items:flex-start}
+  .gp-bellrow:hover{background:var(--surface-2)}
+  .gp-bellrow .dot{flex:0 0 auto;width:8px;height:8px;border-radius:50%;margin-top:5px}
+  .gp-bellrow .tt{flex:1 1 auto;min-width:0}
+  .gp-bellrow .t1{font-size:12.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .gp-bellrow .t2{font-size:10.5px;color:var(--text-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .gp-bellfoot{padding:9px 14px;font-size:10.5px;color:var(--text-3);line-height:1.6}
+  .gp-toast{position:fixed;left:20px;bottom:20px;z-index:970;
+    padding:8px 14px;border-radius:9px;background:var(--text);color:var(--card-bg);font-size:12px;
+    box-shadow:var(--shadow);max-width:min(420px,55vw)}
+
+  /* ---- annotations ---- */
+  .annot{display:grid;grid-template-columns:1fr 1fr;gap:16px;padding:6px 26px 26px;max-width:1280px}
+  @media (max-width:900px){.annot{grid-template-columns:1fr}}
+  .panel{background:var(--card-bg);border:1px solid var(--card-border);border-radius:12px;padding:14px 18px;box-shadow:var(--shadow)}
+  .panel h3{margin:0 0 8px;font-size:13px;font-weight:700}
+  .panel ul{margin:0;padding-left:18px}
+  .panel li{margin:5px 0;font-size:12.5px;color:var(--text-2);line-height:1.65}
+  .panel li strong{color:var(--text);font-weight:600}
+  .panel code{font:11px ui-monospace,Consolas,monospace;background:var(--chip-bg);border:1px solid var(--divider);
+    border-radius:4px;padding:0 4px}
+  .page-foot{padding:0 26px 34px;font-size:11.5px;color:var(--text-3)}
+</style>
+</head>
+<body data-theme="light">
+<script>window.__errs=[];window.addEventListener('error',function(e){window.__errs.push(String(e.message));});</script>
+
+<header class="page-head">
+  <div>
+    <h1>uninus-ai-feed — 瀏覽器級全域通知 mockup<span class="proto-tag">原型 v0.4・靜態示意・待批准</span></h1>
+    <p class="note">情境：使用者在<b>歷史記錄頁</b>（非卡片頁）。已定案：<b>I</b> critical→置中對話框、warning／info→右上 toast 堆疊（12 秒自動消失、滑過暫停、【檢視】可升級置中完整視圖）；<b>J</b> 載入／重整不重現（彈窗只由事件驅動，重整後只剩鈴鐺徽章）；<b>K</b> 延後預設 1 小時、對話框內可改 2／8 小時。可點擊：已知悉、延後（含時長）、設備控制（確認框）、⤢ 檢視升級、✕/ESC/遮罩關閉→膠囊、膠囊重開、鈴鐺面板、帶入 AI 對話、上方三個示意按鈕。</p>
+  </div>
+  <button id="themeToggle" type="button">深色主題</button>
+</header>
+
+<div class="decided">
+  <div class="d"><b>✓ I 彈窗分層</b>：critical＝置中對話框（完整動作＋設備連結＋排隊）；warning／info＝右上 toast 堆疊（最多 3 則＋「還有 N 則」，12 秒自動消失、懸停暫停）。</div>
+  <div class="d"><b>✓ J 載入不重現</b>：彈窗只由即時事件驅動；開新頁／重整後不彈窗、不出膠囊，僅鈴鐺徽章與通知面板殘留（服務端 persistent_notification）。</div>
+  <div class="d"><b>✓ K 延後預設 1h</b>：對話框內【延後 ▾】展開 1 小時（預設）／2 小時／8 小時；延後項目留在通知面板標記「已延後」，到期前不自動彈。</div>
+  <div class="d"><b>✓ D／G／H</b> 卡片標題列加「請 AI 立即診斷」（admin-only）；彈層行為由使用者在 Options「彈層政策」逐級可調；設備控制採窄 allowlist（Options 可擴充）。</div>
+</div>
+
+<div class="layers">
+  <div class="layer"><h4>① 卡片層 <span class="tag">場內管理</span></h4><p>儀表板內的完整 feed：橫幅、清單、ack、歸檔、動作歷史（見 v0.2 mockup）。</p></div>
+  <div class="layer"><h4>② 全域通知層 <span class="tag">本頁演示</span></h4><p>整合經 <code>frontend.add_extra_js_url</code> 註冊的 ES module 在<b>所有頁面</b>載入；訂閱 WS 事件：critical→置中對話框，warning／info→toast 堆疊；掛 body 層，與所在頁面無關。</p></div>
+  <div class="layer"><h4>③ 鈴鐺層 <span class="tag">原生後盾</span></h4><p><code>persistent_notification</code>：critical＋warning 任何頁面都有徽章＋通知面板，跨重整存活、可稽核；info 僅 toast 不建通知。與 feed 以 dedupe_key 同步。</p></div>
+</div>
+
+<div class="demo-bar">
+  <span class="demo-lbl">示意操作：</span>
+  <button class="demo-btn" data-demo="reset" type="button">重播初始情境（critical 彈窗＋warning toasts）</button>
+  <button class="demo-btn" data-demo="push" type="button">推送一組 warning／info toast</button>
+  <button class="demo-btn" data-demo="reload" type="button">模擬頁面重整（J=off：不彈窗、不出膠囊）</button>
+</div>
+
+<div class="scene-note">模擬說明：外層 HA shell（側邊欄／頂欄／歷史記錄內容）僅為情境簡化示意；置中對話框、toast 堆疊、膠囊、鈴鐺面板掛在全域層（body），與所在頁面無關。初始狀態代表「事件剛送達」；J=off 的重整行為請按上方「模擬頁面重整」。</div>
+
+<div class="shell-wrap">
+  <div class="app-shell">
+    <aside class="sidebar">
+      <div class="side-logo"><span class="orb"></span>Home Assistant</div>
+      <div class="side-item"><span class="gl">⌂</span>概觀</div>
+      <div class="side-item"><span class="gl">◫</span>控制</div>
+      <div class="side-item active"><span class="gl">◷</span>歷史記錄</div>
+      <div class="side-item"><span class="gl">☰</span>日誌</div>
+      <div class="side-item"><span class="gl">⚙</span>設定</div>
+      <div class="side-item"><span class="gl">⚒</span>開發者工具</div>
+    </aside>
+    <div class="app-main">
+      <div class="topbar">
+        <span class="burger">≡</span>
+        <span class="ptitle">歷史記錄</span>
+        <span class="spacer"></span>
+        <button class="bellbtn" id="bellBtn" type="button" aria-label="通知">
+          <svg viewBox="0 0 24 24"><path d="M18 8a6 6 0 1 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg>
+          <span class="bell-badge" id="bellBadge">4</span>
+        </button>
+        <span class="avatar">U</span>
+      </div>
+      <div class="page-body">
+        <div class="hist-card">
+          <div class="hist-title">最近事件 — sensor.soil_moisture_z2 等</div>
+          <div class="hist-row"><span class="ht">08:41</span><span class="he">sensor.soil_moisture_z2</span><span class="hv">26% → 24%</span></div>
+          <div class="hist-row"><span class="ht">08:35</span><span class="he">switch.irrigation_z2</span><span class="hv">off（automation.z2_irrigation）</span></div>
+          <div class="hist-row"><span class="ht">08:12</span><span class="he">sensor.pump_p1_current</span><span class="hv">6.8 A</span></div>
+          <div class="hist-row"><span class="ht">07:55</span><span class="he">sensor.gh_humidity</span><span class="hv">78%</span></div>
+          <div class="hist-row"><span class="ht">07:30</span><span class="he">automation.z2_irrigation</span><span class="hv">triggered</span></div>
+          <div class="skel"><span class="b" style="width:52px"></span><span class="b" style="width:170px"></span><span class="b" style="flex:1"></span></div>
+          <div class="skel"><span class="b" style="width:52px"></span><span class="b" style="width:140px"></span><span class="b" style="flex:1"></span></div>
+          <div class="skel"><span class="b" style="width:52px"></span><span class="b" style="width:190px"></span><span class="b" style="flex:1"></span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<section class="annot">
+  <div class="panel">
+    <h3>架構（核心 API 已對 core 原始碼驗證）</h3>
+    <ul>
+      <li><strong>註冊機制</strong>：<code>frontend.add_extra_js_url(hass, url)</code>（homeassistant/components/frontend/__init__.py，core 公開 API，註解明載 "allows custom integrations to register extra js or module"）→ module 隨 frontend 啟動資料在<b>每一個頁面</b>載入（儀表板／設定／歷史／日誌／開發者工具皆同）；對稱有 <code>remove_extra_js_url</code>；另有 <code>frontend/subscribe_extra_js</code> WS 把新註冊推送給線上 session。</li>
+      <li><strong>整合端</strong>：<code>hass.http.register_static_path('/uninus_ai_feed', …)</code> 供檔通知 module（版本化 URL <code>?v=x.y.z</code> 快取 bust）；setup 註冊、unload 移除。</li>
+      <li><strong>module 端</strong>：取頁面 <code>hass</code> → <code>subscribeEvents('uninus_ai_feed_event')</code>；critical→置中對話框、warning／info→toast 堆疊；overlay 直接掛 body（任何卡片 shadow DOM 之外）→ 任何頁面可達。<strong>載入時不自動彈窗（J=off）</strong>，只同步鈴鐺徽章／面板狀態。</li>
+      <li><strong>後端三寫</strong>（AI post 時，agent 只打一枝花服務）：存 feed 項目＋fire <code>uninus_ai_feed_event</code>＋critical／warning 建 <code>persistent_notification</code>（info 不建）。</li>
+      <li><strong>多分頁／多裝置</strong>：每 tab 各自通知；任一 tab 的 ack／snooze 寫服務 → 狀態變更 → 其他 tab 依 dedupe_key 同步關閉。</li>
+      <li><strong>動作安全</strong>：對話框／toast 按鈕與卡片同一條後端驗證路徑（allowlist＋denylist＋目標限訊息自身 entity_refs＋管理員限定＋按壓時重驗證＋動作歷史）；module 只渲染後端投影的 action 描述，無任意執行能力。</li>
+    </ul>
+  </div>
+  <div class="panel">
+    <h3>互動規則（I／J／K 已定案）</h3>
+    <ul>
+      <li><strong>彈層分級（I）</strong>：critical＝置中對話框；warning／info＝右上 toast（最多 3 則＋「還有 N 則」；12 秒自動消失、懸停暫停；【檢視】升級為置中完整視圖；toast 關閉≠已知悉，事件仍留通知面板）。</li>
+      <li><strong>載入不重現（J）</strong>：彈窗只由即時事件驅動；開新頁／重整不彈窗、不出膠囊，僅鈴鐺徽章／面板殘留。</li>
+      <li><strong>延後（K）</strong>：預設 1 小時；對話框內【延後 ▾】可改 2／8 小時；已延後項目留在通知面板，到期前不自動彈。</li>
+      <li><strong>關閉≠已知悉</strong>：✕／ESC／遮罩只是暫隱藏；本 session 內未確認 critical 常駐右下膠囊＋鈴鐺徽章，直到已知悉或過期（72h）。</li>
+      <li><strong>單對話框＋排隊</strong>：置中對話框同時只蓋一封，其餘以「還有 N 則緊急待顯示」提示；ack 後自動帶出下一封。</li>
+      <li><strong>去重</strong>：同 dedupe_key 的 active critical 只彈一次；AI 更新同一問題 → 已彈的窗內容即時刷新而非重彈。</li>
+      <li><strong>回覆 AI（客制指示）</strong>：對話框內自由文字＋例項 chips → <code>request_ai</code>（linked 該訊息，queued→處理中→done 狀態可見）→ agent 依指示處理並把結果 post 回 feed（linked 原訊息，形成 thread）。<strong>安全區分</strong>：使用者輸入的文字＝user intent（agent 以其 token 執行＋全程 audit）；AI 提議的按鈕＝LLM output（仍走 allowlist＋確認框）。可選「確認模式」：高危操作 agent 只提議不執行。</li>
+      <li><strong>不搶焦點</strong>：偵測到使用者正在輸入（activeElement 為輸入框）時延後彈跳。</li>
+      <li><strong>帶入 AI 對話</strong>：把完整上下文包（訊息、設備狀態快照、相關訊息、動作歷史、你的指示、農場情境）帶入新的 Hermes 對話 session（X-Hermes-Session-Id 連續性），做專案級長對話；訊息上出現「繼續對話」入口，agent 可從 session 把結論回報進 feed。與「交給 AI 處理」分工：後者是一次性任務（結果回 feed），前者是多輪深度對話。</li>
+      <li><strong>前往卡片</strong>：對話框內一鍵導航到卡片所在儀表板（pushState＋popstate）。</li>
+    </ul>
+    <h3 style="margin-top:12px">定案記錄（2026-12-30）</h3>
+    <ul>
+      <li><strong>A ✓</strong> 色票沿用現有 UNiNUS 卡片語系，不另發明。</li>
+      <li><strong>B ✓</strong> 六類：灌溉／環境／設備／病蟲害／AI 洞察／系統；開放列舉，之後可加。</li>
+      <li><strong>C ✓</strong> 橫幅預設收合＋+N 徽章；編輯器保留「預設展開」選項。</li>
+      <li><strong>D ✓</strong> 標題列加「請 AI 立即診斷」按鈕（管理員限定，⚡）→ request_ai → agent 處理 → 結果回報進 feed。</li>
+      <li><strong>E ✓</strong> 已收悉區放「還原」按鈕（誤按救援）。</li>
+      <li><strong>F ✓</strong> 實作時按鈕 ≥44px 觸控目標再驗證幾何。</li>
+      <li><strong>G ✓</strong> 彈層行為由使用者可調：Options「彈層政策」逐級設定（對話框／toast／關）；載入重現預設關。</li>
+      <li><strong>H ✓</strong> 設備控制採窄 allowlist（灌溉／除濕／風機起步），Options 逐項擴充。</li>
+      <li><strong>客制指示 ✓</strong>（2026-12-30 追加）：每則訊息可輸入文字指示給 AI（request_ai、linked、狀態閉環）；Q4 走路線 1（獨立整合＋critical 鏡像橋），長期願景 UNiNUS Notification Hub。</li>
+    </ul>
+  </div>
+</section>
+
+<footer class="page-foot">生成：Hermes Agent・2026-12-30・原型 v0.4・靜態示意無後端呼叫；批准後與 v0.2 卡片一併實作於 uninus_ai_feed 整合（.223 驗證）。</footer>
+
+<script>
+(function(){
+  'use strict';
+  function esc(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
+  function nowHM(){var d=new Date();return ('0'+d.getHours()).slice(-2)+':'+('0'+d.getMinutes()).slice(-2);}
+  function hmPlus(h){var d=new Date();d.setHours(d.getHours()+h);return ('0'+d.getHours()).slice(-2)+':'+('0'+d.getMinutes()).slice(-2);}
+
+  var CRITS=[
+    {id:'c1',sev:'critical',title:'Z2 區土壤濕度持續下降',time:'08:41',src:'Hermes Agent',cat:'灌溉',
+     body:'近 6 小時根區含水率由 38% 降至 24%，已低於臨界值 30%。建議為 Z2 補充灌溉 15 分鐘並覆測；若補水後仍持續下降，檢查滴灌管線是否洩漏。',
+     entities:['sensor.soil_moisture_z2','switch.irrigation_z2'],
+     actions:[
+       {id:'a1',label:'立即灌溉 Z2',kind:'actuate',confirm:'將對 switch.irrigation_z2 呼叫 switch.turn_on（15 分鐘）。目標來自訊息 entity_refs；後端會再驗證白名單與管理員權限。'},
+       {id:'a2',label:'延後',kind:'snooze'},
+       {id:'a3',label:'已知悉',kind:'ack'}]},
+    {id:'c2',sev:'critical',title:'泵浦 P-1 無預警停機，Z2 管線加壓中斷',time:'08:45',src:'Hermes Agent',cat:'設備',
+     body:'08:44 泵浦 P-1 運轉中電流驟降並停機（無排程指令）。Z2 灌溉管路因此中斷。疑似馬達過載保護跳脫；建議確認配電與泵浦本體後再重啟。',
+     entities:['switch.pump_p1','sensor.pump_p1_current','switch.irrigation_z2'],
+     actions:[
+       {id:'b1',label:'遠端重啟泵浦',kind:'actuate',confirm:'將對 switch.pump_p1 呼叫 switch.turn_on。注意：若過載原因未排除，重啟可能再次跳脫甚至損傷馬達；後端會再驗證後執行。'},
+       {id:'b2',label:'延後',kind:'snooze'},
+       {id:'b3',label:'已知悉',kind:'ack'}]}
+  ];
+  var WARNS=[
+    {id:'w1',sev:'warning',title:'泵浦 P-1 運轉電流異常',time:'08:12',src:'Hermes Agent',cat:'設備',
+     body:'近三次運轉平均電流 6.8A，高出基線 22%，並伴隨異音。建議排程檢修葉輪與軸承，避免運轉失效影響灌溉。',
+     entities:['switch.pump_p1','sensor.pump_p1_current'],
+     actions:[{id:'e1',label:'已知悉',kind:'ack'},{id:'e2',label:'延後',kind:'snooze'}]},
+    {id:'w2',sev:'warning',title:'夜間露點接近結露風險',time:'07:55',src:'排程巡檢',cat:'環境',
+     body:'預測夜間葉面溫度將降至露點以下，資材架與覆蓋膜內側可能結露。建議提高通風或啟動除濕機。',
+     entities:['sensor.gh_humidity','switch.dehumidifier_1'],
+     actions:[
+       {id:'f1',label:'啟動除濕機',kind:'actuate',confirm:'將對 switch.dehumidifier_1 呼叫 switch.turn_on。後端會再驗證後執行。'},
+       {id:'f2',label:'已知悉',kind:'ack'},{id:'f3',label:'延後',kind:'snooze'}]},
+    {id:'w3',sev:'info',title:'今日蒸散量（ETc）估算完成',time:'07:30',src:'Hermes Agent',cat:'AI 洞察',
+     body:'綜合氣象資料與作物係數估算今日 ETc 2.9 mm；建議灌溉量 4.4 mm（含淋洗）。',
+     entities:['sensor.etc_today'],actions:[]}
+  ];
+  function findItem(id){
+    var i;
+    for(i=0;i<CRITS.length;i++){if(CRITS[i].id===id)return CRITS[i];}
+    for(i=0;i<WARNS.length;i++){if(WARNS[i].id===id)return WARNS[i];}
+    return null;
+  }
+  function findAction(it,aid){if(!it||!it.actions)return null;for(var i=0;i<it.actions.length;i++){if(it.actions[i].id===aid)return it.actions[i];}return null;}
+
+  var st={critIdx:0,hidden:false,viewId:null,done:{},actDone:{},confirm:null,snoozeOpen:false,draft:{},replies:{},chat:{},handoff:null,
+    toasts:[],toastTimers:{},bell:false,reloadSim:false,_toastT:null,
+    _maskEl:null,_pillEl:null,_bellEl:null,_stackEl:null,_stackSig:null,_dlgPaused:false};
+  window.__st=st;
+
+  function unackedCrits(){return CRITS.filter(function(c){return !st.done[c.id];});}
+  function badgeCount(){
+    return unackedCrits().length + WARNS.filter(function(w){return w.sev!=='info'&&!st.done[w.id];}).length;
+  }
+  function nextUndoneCrit(from){
+    for(var i=from||0;i<CRITS.length;i++){if(!st.done[CRITS[i].id])return i;}
+    return -1;
+  }
+  function dialogItem(){
+    if(st.reloadSim)return null;
+    if(st.viewId)return findItem(st.viewId);
+    if(!st.hidden&&st.critIdx>=0&&st.critIdx<CRITS.length&&!st.done[CRITS[st.critIdx].id])return CRITS[st.critIdx];
+    return null;
+  }
+
+  function toast(msg){
+    var old=document.querySelector('.gp-toast');if(old)old.remove();
+    var t=document.createElement('div');t.className='gp-toast';t.textContent=msg;
+    document.body.appendChild(t);
+    if(st._toastT)clearTimeout(st._toastT);
+    st._toastT=setTimeout(function(){t.remove();},2800);
+  }
+
+  /* ---- toasts (warning/info) ---- */
+  function armToastTimer(id){
+    disarmToast(id);
+    st.toastTimers[id]=setTimeout(function(){removeToast(id);renderAll();},12000);
+  }
+  function disarmToast(id){if(st.toastTimers[id]){clearTimeout(st.toastTimers[id]);delete st.toastTimers[id];}}
+  function removeToast(id){var i=st.toasts.indexOf(id);if(i>=0)st.toasts.splice(i,1);disarmToast(id);}
+  function pushToast(id){
+    if(st.reloadSim||st.done[id])return;
+    removeToast(id);st.toasts.push(id);armToastTimer(id);renderToasts();
+  }
+  function pauseToasts(){
+    if(!st._stackEl)return;
+    st._stackEl.classList.add('paused');
+    Object.keys(st.toastTimers).forEach(disarmToast);
+  }
+  function resumeToasts(){
+    if(!st._stackEl)return;
+    st._stackEl.classList.remove('paused');
+    st.toasts.forEach(armToastTimer);
+  }
+  function toastHtml(it){
+    var sevLabel=it.sev==='warning'?'警告':'資訊';
+    var h='<div class="toast sev-'+it.sev+'" data-toast="'+it.id+'">';
+    h+='<span class="t-bar"></span>';
+    h+='<div class="t-top"><span class="t-sev">'+sevLabel+'</span><span class="t-title">'+esc(it.title)+'</span>';
+    h+='<button type="button" class="t-x" data-act="toast-close" data-id="'+it.id+'" aria-label="關閉 toast">✕</button></div>';
+    h+='<div class="t-body">'+esc(it.body)+'</div>';
+    h+='<div class="t-meta">'+esc(it.time)+' ・ '+esc(it.src)+' ・ '+esc(it.cat)+'</div>';
+    h+='<div class="t-acts"><button type="button" class="t-act" data-act="view" data-id="'+it.id+'" title="升級為置中完整視圖">⤢ 檢視</button>';
+    var ackA=null;it.actions.forEach(function(a){if(a.kind==='ack')ackA=a;});
+    if(ackA)h+='<button type="button" class="t-act ack" data-act="ack" data-id="'+it.id+'">已知悉</button>';
+    h+='</div><span class="t-prog"></span></div>';
+    return h;
+  }
+  function renderToasts(){
+    var sig=st.toasts.join(',');
+    if(!st.toasts.length){
+      if(st._stackEl){st._stackEl.remove();st._stackEl=null;}
+      st._stackSig=null;return;
+    }
+    if(!st._stackEl){
+      st._stackEl=document.createElement('div');
+      st._stackEl.className='toast-stack';
+      document.body.appendChild(st._stackEl);
+      st._stackEl.addEventListener('mouseenter',pauseToasts);
+      st._stackEl.addEventListener('mouseleave',resumeToasts);
+    }
+    if(sig===st._stackSig)return; /* keep DOM so progress animation isn't restarted */
+    st._stackSig=sig;
+    var visible=st.toasts.slice(-3).reverse();
+    var more=st.toasts.length-visible.length;
+    var h=visible.map(function(id){return toastHtml(findItem(id));}).join('');
+    if(more>0)h+='<div class="toast-more">還有 '+more+' 則…</div>';
+    st._stackEl.innerHTML=h;
+  }
+
+  /* ---- center dialog ---- */
+  function actionsHtml(it){
+    var h='<div class="gp-actions">';
+    (it.actions||[]).forEach(function(a){
+      var key=it.id+':'+a.id;
+      var done=st.actDone[key];
+      var cls=a.kind==='actuate'?'act-actuate':a.kind==='ack'?'':'act-feedback';
+      var label=a.label;
+      var dis='',ttl=' title="'+esc(a.label)+'"';
+      if(done){label='✓ '+done;dis=' disabled';ttl=' title="原動作：'+esc(a.label)+'・狀態：'+esc(done)+'"';}
+      var act=a.kind==='snooze'?'snooze-toggle':a.kind;
+      h+='<button type="button" class="act'+(cls?' '+cls:'')+'" data-act="'+act+'" data-id="'+it.id+'" data-aid="'+a.id+'"'+dis+ttl+'>'+esc(label)+(a.kind==='snooze'?(st.snoozeOpen?' ▴':' ▾'):'')+'</button>';
+    });
+    h+='<button type="button" class="act" data-act="nav" title="導航到卡片所在儀表板（示意）">⤓ 前往 AI 診斷卡片</button>';
+    if((it.actions||[]).some(function(a){return a.kind==='actuate';}))
+      h+='<span class="act-note">設備控制動作：管理員限定・後端按壓時重驗證白名單與目標</span>';
+    h+='</div>';
+    if(st.snoozeOpen&&(it.actions||[]).some(function(a){return a.kind==='snooze';})){
+      h+='<div class="sz-row"><span class="lbl">延後至：</span>'+
+        '<button type="button" class="sz-chip def" data-act="snooze" data-id="'+it.id+'" data-h="1">1 小時（預設）</button>'+
+        '<button type="button" class="sz-chip" data-act="snooze" data-id="'+it.id+'" data-h="2">2 小時</button>'+
+        '<button type="button" class="sz-chip" data-act="snooze" data-id="'+it.id+'" data-h="8">8 小時</button></div>';
+    }
+    if(st.confirm&&st.confirm.id===it.id){
+      var ca=findAction(it,st.confirm.aid);
+      if(ca)h+='<div class="gp-confirm"><p>⚠ '+esc(ca.confirm)+'</p><div class="row">'+
+        '<button type="button" class="btn danger" data-act="confirm">確認執行</button>'+
+        '<button type="button" class="btn" data-act="cancel">取消</button></div></div>';
+    }
+    return h;
+  }
+
+  function replyStatusHtml(id){
+    var r=st.replies[id];
+    if(!r)return '';
+    if(r==='queued')return '<span class="ai-reply-status"><span class="spin"></span>已排隊 — 等待 agent 接手…</span>';
+    if(r==='processing')return '<span class="ai-reply-status"><span class="spin"></span>AI 處理中（依你的指示執行）…</span>';
+    if(r==='done')return '<span class="ai-reply-status" style="color:var(--ok)">✓ 結果已回報進 feed（linked 本訊息）</span>';
+    return '';
+  }
+
+  function chatSessionLabel(){return 'session-'+('000'+Math.floor(Math.random()*9000+1000)).slice(-4);}
+  function ctxBundleHtml(it){
+    var draft=(st.draft[it.id]||'').trim();
+    var doneN=0;Object.keys(st.actDone).forEach(function(k){if(k.indexOf(it.id+':')===0)doneN++;});
+    var sev=it.sev==='critical'?'緊急':it.sev==='warning'?'警告':'資訊';
+    var h='<div class="ctx-bundle"><h5>將帶入對話的內容（上下文包）</h5><ul>';
+    h+='<li>訊息：['+sev+'] '+esc(it.title)+'（'+esc(it.time)+' ・ '+esc(it.src)+' ・ '+esc(it.cat)+'）</li>';
+    h+='<li>內文摘要：'+esc(it.body.slice(0,48))+'…</li>';
+    h+='<li>相關設備＋狀態快照：'+(it.entities||[]).map(function(e){return '<code>'+esc(e)+'</code>（當下狀態）';}).join(' ・ ')+'</li>';
+    h+='<li>相關訊息：同 dedupe_key 家族（AI 對同一問題的就地更新）</li>';
+    h+='<li>動作歷史：'+doneN+' 筆（按鈕按壓與結果，已記錄在 feed）</li>';
+    if(draft)h+='<li>你的指示：「'+esc(draft)+'」（目前輸入框內容）</li>';
+    h+='<li>農場情境：UNiNUS 溫室 ・ 分區/作物綁定（如已設定）</li>';
+    h+='</ul><div class="row"><button type="button" class="btn" data-act="chat-open" data-id="'+it.id+'">開啟對話窗口</button><button type="button" class="btn" data-act="chat-cancel">取消</button></div>';
+    h+='<div class="admin-note" style="margin-top:6px">建立新的 Hermes 對話 session，以上下文作為開場訊息寫入；agent 在 session 內可讀取即時狀態、依規則執行，也可把結論回報進 feed（連結本訊息）。</div></div>';
+    return h;
+  }
+
+  function popupHtml(it){
+    var sevLabel=it.sev==='critical'?'緊急':it.sev==='warning'?'警告':'資訊';
+    var remaining=CRITS.length-st.critIdx-1;
+    var isQueue=!st.viewId&&it.sev==='critical';
+    var h='<div class="gp-mask" data-role="mask"><div class="gp-popup sev-'+it.sev+'" role="alertdialog" aria-modal="true" aria-label="'+esc(it.title)+'">';
+    h+='<div class="gp-head"><span class="gp-dot"></span><span class="gp-sev">'+sevLabel+'</span>';
+    h+='<span class="gp-title">'+esc(it.title)+'</span>';
+    h+='<button type="button" class="gp-x" data-act="dismiss" aria-label="暫關閉">✕</button></div>';
+    h+='<div class="gp-meta"><span class="badge">'+esc(it.time)+'</span><span class="badge'+(it.src==='Hermes Agent'?' src-agent':'')+'">'+esc(it.src)+'</span><span class="badge">'+esc(it.cat)+'</span>';
+    if(isQueue&&remaining>0)h+='<span class="badge q">還有 '+remaining+' 則緊急待顯示</span>';
+    h+='</div>';
+    h+='<div class="gp-body">'+esc(it.body)+'</div>';
+    if(it.entities&&it.entities.length)
+      h+='<div class="gp-sec"><h4>相關設備（點擊開啟原生 More Info）</h4><div class="gp-ents">'+
+        it.entities.map(function(e){return '<button type="button" class="ent" data-act="entity" data-entity="'+esc(e)+'">'+esc(e)+'</button>';}).join('')+'</div></div>';
+    if(it.actions&&it.actions.length)
+      h+='<div class="gp-sec"><h4>可用動作</h4>'+actionsHtml(it)+'</div>';
+    else
+      h+='<div class="gp-sec"><h4>備註</h4><div class="admin-note">資訊項僅通知，無動作按鈕；到期（72h）後自動過期。</div></div>';
+    h+='<div class="gp-sec"><h4>回覆 AI（客制指示）</h4><div class="ai-reply">';
+    h+='<textarea data-draft-for="'+it.id+'" placeholder="輸入你的指示，例如：幫我把 Z2 灌溉 20 分鐘並觀察兩小時，再檢查管線是否漏水">'+esc(st.draft[it.id]||'')+'</textarea>';
+    h+='<div class="ai-reply-chips">'+
+      '<button type="button" class="sz-chip" data-act="reply-chip" data-id="'+it.id+'" data-text="查明原因並回報結果">查明原因回報</button>'+
+      '<button type="button" class="sz-chip" data-act="reply-chip" data-id="'+it.id+'" data-text="調整這一區的灌溉計畫">調整灌溉計畫</button>'+
+      '<button type="button" class="sz-chip" data-act="reply-chip" data-id="'+it.id+'" data-text="把這個警告傳給家人群組">傳給家人群組</button></div>';
+    h+='<div class="ai-reply-row"><button type="button" class="btn" data-act="reply-send" data-id="'+it.id+'">交給 AI 處理</button><button type="button" class="btn" data-act="to-chat" data-id="'+it.id+'">💬 帶入 AI 對話</button>'+replyStatusHtml(it.id)+'</div>';
+    if(st.handoff===it.id)h+=ctxBundleHtml(it);
+    if(st.chat[it.id])h+='<div class="sz-row"><span class="lbl">對話窗口：</span><button type="button" class="sz-chip" data-act="chat-rejoin" data-id="'+it.id+'">💬 繼續對話（'+esc(st.chat[it.id])+'）</button></div>';
+    h+='</div></div>';
+    h+='<div class="gp-foot"><span class="admin-note">關閉≠已知悉：未確認項目會保留在鈴鐺徽章與通知面板（本 session 另有右下膠囊），直到已知悉或過期（72h）。</span></div>';
+    h+='</div></div>';
+    return h;
+  }
+
+  function renderDialog(){
+    var it=dialogItem();
+    if(!it){
+      if(st._maskEl){st._maskEl.remove();st._maskEl=null;}
+      return;
+    }
+    if(!st._maskEl){
+      st._maskEl=document.createElement('div');
+      document.body.appendChild(st._maskEl);
+    }
+    st._maskEl.innerHTML=popupHtml(it);
+  }
+
+  function renderPill(){
+    var n=unackedCrits().length;
+    var show=!dialogItem()&&n>0&&st.hidden&&!st.reloadSim;
+    if(show){
+      if(!st._pillEl){
+        st._pillEl=document.createElement('div');
+        st._pillEl.className='gp-pill';
+        st._pillEl.setAttribute('role','button');
+        st._pillEl.setAttribute('tabindex','0');
+        document.body.appendChild(st._pillEl);
+        st._pillEl.addEventListener('click',function(){
+          var i=nextUndoneCrit(0);if(i>=0){st.critIdx=i;st.hidden=false;st.viewId=null;renderAll();}
+        });
+      }
+      st._pillEl.innerHTML='<span class="dot"></span>緊急 <b>'+n+'</b> 則未確認 ・ 點擊重開';
+    }else if(st._pillEl){st._pillEl.remove();st._pillEl=null;}
+  }
+
+  function renderBadge(){
+    var n=badgeCount();
+    var b=document.getElementById('bellBadge');
+    b.textContent=String(n);
+    b.style.display=n>0?'flex':'none';
+  }
+
+  function bellPanelHtml(){
+    var items=CRITS.concat(WARNS.filter(function(w){return w.sev!=='info';}));
+    var rows=items.map(function(c){
+      var stt=st.done[c.id]||'未確認';
+      var col=stt==='已知悉'?'var(--ok)':stt==='已延後'?'var(--warn)':(c.sev==='critical'?'var(--crit)':'var(--warn)');
+      return '<div class="gp-bellrow" data-act="bellrow" data-id="'+c.id+'"><span class="dot" style="background:'+col+'"></span>'+
+        '<span class="tt"><span class="t1">'+esc(c.title)+'</span><span class="t2">'+esc(c.time)+' ・ '+esc(c.src)+' ・ '+stt+(c.sev==='critical'?' ・ 緊急':' ・ 警告')+'</span></span></div>';
+    }).join('');
+    return '<div class="gp-bellpanel"><div class="gp-bellhead"><b>通知</b><span>persistent_notification ・ 任何頁面可達・跨重整存活</span></div>'+
+      rows+'<div class="gp-bellfoot">與 AI feed 以 dedupe_key 同步；點列可開啟對應完整視圖。資訊項（如 ETc 估算）僅 toast、不建通知。</div></div>';
+  }
+  function renderBellPanel(){
+    if(st.bell){
+      if(!st._bellEl){st._bellEl=document.createElement('div');document.body.appendChild(st._bellEl);}
+      st._bellEl.innerHTML=bellPanelHtml();
+    }else if(st._bellEl){st._bellEl.remove();st._bellEl=null;}
+  }
+
+  function syncToastPause(){
+    if(!st._stackEl)return;
+    if(dialogItem()){
+      if(!st._dlgPaused){
+        st._dlgPaused=true;
+        st._stackEl.classList.add('paused');
+        Object.keys(st.toastTimers).forEach(disarmToast);
+      }
+    }else if(st._dlgPaused){
+      st._dlgPaused=false;
+      st._stackEl.classList.remove('paused');
+      st.toasts.forEach(armToastTimer);
+    }
+  }
+  function renderAll(){renderDialog();renderPill();renderToasts();renderBadge();renderBellPanel();syncToastPause();}
+
+  /* ---- actions ---- */
+  function advanceAfter(id){
+    removeToast(id);
+    if(st.viewId===id){st.viewId=null;}
+    if(!st.viewId){
+      var i=CRITS.findIndex(function(c){return c.id===id;});
+      if(i>=0){st.critIdx=nextUndoneCrit(i+1);if(st.critIdx<0)st.critIdx=CRITS.length;}
+    }
+    st.snoozeOpen=false;
+  }
+
+  function handleAct(el){
+    var act=el.getAttribute('data-act');
+    var id=el.getAttribute('data-id');
+    var it=id?findItem(id):dialogItem();
+    if(act==='dismiss'){dismissDialog();}
+    else if(act==='view'){st.viewId=id;st.hidden=false;st.snoozeOpen=false;st.reloadSim=false;renderAll();}
+    else if(act==='toast-close'){removeToast(id);renderAll();}
+    else if(act==='entity'){toast('開啟原生 More Info：'+el.getAttribute('data-entity')+'（hass-more-info 事件，實作時接入）');}
+    else if(act==='nav'){toast('導航到 AI 診斷卡片（示意：pushState → /lovelace/farm）');}
+    else if(act==='reply-chip'){
+      var rid=el.getAttribute('data-id');st.draft[rid]=el.getAttribute('data-text');renderAll();
+      var ta=document.querySelector('[data-draft-for="'+rid+'"]');if(ta)ta.focus();
+    }
+    else if(act==='reply-send'){
+      var rid2=el.getAttribute('data-id');
+      var txt=(st.draft[rid2]||'').trim();
+      if(!txt){toast('請先輸入指示內容（或點上方例項 chip）');return;}
+      st.replies[rid2]='queued';renderAll();
+      toast('已送出指示：request_ai（linked 本訊息）— 示意');
+      setTimeout(function(){if(st.replies[rid2]==='queued'){st.replies[rid2]='processing';renderAll();}},1200);
+      setTimeout(function(){if(st.replies[rid2]==='processing'){st.replies[rid2]='done';renderAll();toast('AI 結果已回報進 feed（示意：queued→處理中→done 閉環）');}},3200);
+    }
+    else if(act==='to-chat'){var hid=el.getAttribute('data-id');st.handoff=(st.handoff===hid)?null:hid;renderAll();}
+    else if(act==='chat-open'){
+      var cid=el.getAttribute('data-id');
+      st.chat[cid]=chatSessionLabel();st.handoff=null;renderAll();
+      toast('已開啟 Hermes 對話窗口（示意）：新 session 已帶入上下文，agent 可讀取即時狀態並執行、結論可回報進 feed');
+    }
+    else if(act==='chat-cancel'){st.handoff=null;renderAll();}
+    else if(act==='chat-rejoin'){toast('重新加入本訊息的對話 session（示意：'+(st.chat[el.getAttribute('data-id')]||'')+'）');}
+    else if(act==='ack'){
+      st.done[id]='已知悉';st.confirm=null;advanceAfter(id);renderAll();
+      toast('已知悉並歸檔（其他分頁即時同步）');
+    }
+    else if(act==='snooze-toggle'){st.snoozeOpen=!st.snoozeOpen;renderAll();}
+    else if(act==='snooze'){
+      var h=parseInt(el.getAttribute('data-h'),10)||1;
+      st.done[id]='已延後';st.confirm=null;advanceAfter(id);renderAll();
+      toast('已延後至 '+hmPlus(h)+'（'+h+' 小時'+(h===1?'・預設值':'')+'；通知面板保留，到期前不自動彈）');
+    }
+    else if(act==='actuate'){st.confirm={id:(it?it.id:id),aid:el.getAttribute('data-aid')};st.snoozeOpen=false;renderAll();}
+    else if(act==='confirm'){
+      var cf=st.confirm;if(!cf)return;
+      var cit=findItem(cf.id);var act3=findAction(cit,cf.aid);
+      if(act3){st.actDone[cf.id+':'+cf.aid]='已執行';toast('已執行：'+act3.label+'（mockup 示意，未實際呼叫）');}
+      st.confirm=null;renderAll();
+    }
+    else if(act==='cancel'){st.confirm=null;renderAll();}
+    else if(act==='bellrow'){
+      st.bell=false;st.viewId=id;st.hidden=false;st.snoozeOpen=false;st.reloadSim=false;renderAll();
+      toast('開啟對應完整視圖（示意）');
+    }
+  }
+
+  function dismissDialog(){
+    if(st.viewId){st.viewId=null;}
+    else{st.hidden=true;}
+    st.snoozeOpen=false;st.confirm=null;
+    renderAll();
+  }
+
+  document.addEventListener('click',function(e){
+    var demo=e.target.closest('[data-demo]');
+    if(demo){
+      var d=demo.getAttribute('data-demo');
+      if(d==='reset'){resetDemo();toast('已重播初始情境');}
+      else if(d==='push'){pushDemoWave();}
+      else if(d==='reload'){simulateReload();}
+      return;
+    }
+    if(e.target.closest&&e.target.closest('#bellBtn')){st.bell=!st.bell;renderBellPanel();return;}
+    if(st.bell&&!e.target.closest('.gp-bellpanel')){st.bell=false;renderBellPanel();return;}
+    var el=e.target.closest('[data-act]');
+    if(el){handleAct(el);return;}
+    if(e.target.classList&&e.target.classList.contains('gp-mask')){dismissDialog();}
+  });
+
+  document.addEventListener('input',function(e){
+    var t=e.target;
+    if(t&&t.getAttribute&&t.getAttribute('data-draft-for')){st.draft[t.getAttribute('data-draft-for')]=t.value;}
+  });
+
+  document.addEventListener('keydown',function(e){
+    if(e.key==='Escape'){
+      if(st.bell){st.bell=false;renderBellPanel();return;}
+      if(dialogItem())dismissDialog();
+    }
+  });
+
+  /* ---- demo controls ---- */
+  function resetDemo(){
+    st.critIdx=0;st.hidden=false;st.viewId=null;st.done={};st.actDone={};st.confirm=null;st.snoozeOpen=false;
+    st.bell=false;st.reloadSim=false;
+    st.toasts.slice().forEach(removeToast);
+    ['w1','w2','w3'].forEach(function(id){st.toasts.push(id);armToastTimer(id);});
+    renderAll();
+  }
+  function pushDemoWave(){
+    st.reloadSim=false;
+    pushToast('w1');setTimeout(function(){pushToast('w2');},350);setTimeout(function(){pushToast('w3');},700);
+  }
+  function simulateReload(){
+    st.reloadSim=true;st.hidden=true;st.viewId=null;st.bell=false;st.snoozeOpen=false;st.confirm=null;
+    st.toasts.slice().forEach(removeToast);
+    renderAll();
+    toast('模擬頁面重整：J=off → 不彈窗、不出膠囊；僅鈴鐺徽章 '+badgeCount()+' 與通知面板殘留（服務端 persistent_notification）');
+  }
+
+  var tt=document.getElementById('themeToggle');
+  tt.addEventListener('click',function(){
+    var b=document.body;var dark=b.getAttribute('data-theme')==='dark';
+    b.setAttribute('data-theme',dark?'light':'dark');
+    tt.textContent=dark?'深色主題':'淺色主題';
+  });
+
+  /* ---- init: simulate "events just arrived" ---- */
+  st.toasts=['w1','w2','w3'];
+  renderAll();
+  st.toasts.forEach(armToastTimer);
+})();
+</script>
+</body>
+</html>
