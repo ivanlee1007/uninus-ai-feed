@@ -391,8 +391,14 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             except Exception:  # noqa: BLE001
                 _LOGGER.warning("feed maintenance failed", exc_info=True)
 
-    task = hass.async_create_background_task(_maintenance_loop(), f"{DOMAIN}_maintenance")
-    entry.async_on_unload(task.cancel)
+    # HA 2026.12：以 entry.async_create_background_task 把維護任務綁進 entry
+    # 生命週期——核心在 unload 時自動取消並等待。不可改回
+    # hass.async_create_background_task + async_on_unload(task.cancel)：
+    # task.cancel() 回傳布林 True，核心把 on_unload 回呼的真值回傳當作協程
+    # 排程（"a coroutine was expected, got True"），entry 會卡在 failed_unload。
+    entry.async_create_background_task(
+        hass, _maintenance_loop(), f"{DOMAIN}_maintenance"
+    )
     expired = store.maintenance()
     for it in expired:
         await dismiss_notification(hass, it)
