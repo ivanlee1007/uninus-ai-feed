@@ -82,6 +82,7 @@ SVC_POST_SCHEMA = vol.Schema(
         vol.Optional("body_md", default=""): str,
         vol.Optional("entity_refs", default=[]): [str],
         vol.Optional("dedupe_key"): str,
+        vol.Optional("request_id"): str,
         vol.Optional("ttl_hours"): vol.All(vol.Coerce(float), vol.Range(min=0.01, max=720)),
         vol.Optional("actions", default=[]): [dict],
         vol.Optional("source", default="agent"): str,
@@ -441,6 +442,21 @@ def _detail(item: dict) -> dict:
     }
 
 
+def _validate_report_target(store: FeedStore, req_id: str) -> dict:
+    """v0.3.0：驗證 post_message 的回報結案目標。
+
+    請求需存在、型別為 request、狀態為 queued／processing；
+    否則拋 HomeAssistantError（避免為無效請求產生回報訊息）。
+    """
+    req = store.get(req_id)
+    if req is None or req.get("type") != "request":
+        raise HomeAssistantError(f"找不到請求 {req_id}")
+    if req.get("status") not in ("queued", "processing"):
+        raise HomeAssistantError(
+            f"請求 {req_id} 已結案（{req.get('status')}），無法重複回報")
+    return req
+
+
 def _make_post(hass: HomeAssistant):
     async def handle(call: ServiceCall) -> dict:
         store: FeedStore = get_store(hass)
@@ -448,6 +464,7 @@ def _make_post(hass: HomeAssistant):
         allowlist = get_allowlist(opts)
         data = dict(call.data)
         src = data.pop("source", "agent")
+        req_id = data.pop("request_id", None)
         # Rate limit first (before validation/persistence work): per-source key
         # plus a global key so rotating source names cannot bypass the budget.
         err = _rate_limit_error(
@@ -455,6 +472,9 @@ def _make_post(hass: HomeAssistant):
         )
         if err is not None:
             raise err
+        # v0.3.0：回報結案目標先驗證（在寫入訊息之前）
+        if req_id:
+            _validate_report_target(store, str(req_id))
         data["source"] = {"kind": src if src in ("agent", "cron", "automation", "manual") else "manual",
                           "name": src}
         try:
@@ -463,14 +483,24 @@ def _make_post(hass: HomeAssistant):
             raise HomeAssistantError(f"post_message 內容未通過驗證：{exc}") from exc
         now = dt_util.now()
         item, created = store.upsert_message(normalized, now)
+        # v0.3.0：agent 回報結案——請求標為 done 並連結結果訊息
+        closed_req = None
+        if req_id:
+            closed_req = store.set_request_status(
+                str(req_id), "done", f"結果已回報：{item['title'][:80]}", now)
+            if closed_req is not None:
+                closed_req["result_item_id"] = item["id"]
         await store.async_save()
         fire_item_event(hass, "posted" if created else "updated", item, store, _detail(item))
+        if closed_req is not None:
+            fire_item_event(hass, "request_status", closed_req, store)
         if created:
             await ensure_persistent_notification(hass, item, opts)
             await mirror_to_notification_center(hass, item, opts)
         _LOGGER.info("feed %s [%s] %s", "posted" if created else "updated(dedupe)",
                      item["severity"], item["title"][:80])
-        return {"item_id": item["id"], "created": created}
+        return {"item_id": item["id"], "created": created,
+                "closed_request_id": str(req_id) if closed_req is not None else None}
     return handle
 
 

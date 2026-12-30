@@ -123,6 +123,11 @@ update_count+1、重設 expires_at）而不是新增訊息；前端以 id+update
 }
 ```
 
+結案機制（v0.3.0）：`post_message` 支援選填 `request_id`——agent 回報結果時帶入請求 id，系統把對應
+請求標為 done、寫入 `result_item_id` 連結結果訊息、觸發 `request_status` 事件（卡片顯示「✓ 結果已
+回報進 feed」）；請求需為 queued／processing 狀態，否則拒絕本次呼叫。此前 done 終態沒有任何程式碼
+路徑（卡片 UI 與 REQUEST_STATUSES 已定義、後端從未寫入），請求會永久停在 processing。
+
 ### 4.3 上下文包（帶入 AI 對話）
 
 `runtime.build_context_bundle()` 組合：訊息（嚴重性/標題/時間/來源/分類）＋內文摘要＋
@@ -136,7 +141,7 @@ update_count+1、重設 expires_at）而不是新增訊息；前端以 id+update
 
 | 服務 | 用途 | 關鍵欄位 |
 |------|------|----------|
-| `uninus_ai_feed.post_message` | 唯一寫入路徑 | title*、severity、category、body_md、entity_refs、dedupe_key、ttl_hours、actions、source |
+| `uninus_ai_feed.post_message` | 唯一寫入路徑 | title*、severity、category、body_md、entity_refs、dedupe_key、request_id（v0.3.0 結案）、ttl_hours、actions、source |
 | `uninus_ai_feed.acknowledge` | 已知悉（解除鈴鐺/鏡像） | item_id 或 dedupe_key 或 all_active |
 | `uninus_ai_feed.snooze` | 延後 | item_id*、hours（1/2/8/24，預設取 Options） |
 | `uninus_ai_feed.restore` | 已收悉還原（E） | item_id* |
@@ -253,6 +258,13 @@ update_count+1、重設 expires_at）而不是新增訊息；前端以 id+update
   **仍列 P2 延期**：HA 內建 AI 對話面板（方案 2）、確認模式細化（現行 actuate 已含確認框＋
   按壓重驗證，細化需求待使用者明示）、Webapp deep link（格式待 add-on 實機確認；後備路徑已實作）、
   多農場/多作物綁定（單 entry 架構擴張，屬結構變更）。
+- **P2 驗證收尾＋請求生命週期補完（2026-12-31，v0.3.0）**：.223 實機 §13 驗證收尾（速率限制 E2E、
+  鏡像橋 E2E、request_ai 端點送達、start_chat 工作階段填充、Options 重載 ×3 穩定、XSS 安全渲染、
+  卡片視覺驗證）；post_message 新增 `request_id` 結案——修復請求 done 終態無任何程式碼路徑的問題
+  （§4.2；送達提示詞本就含 request_id 但從未接通）。
+  **仍列 P2 延期**：HA 內建 AI 對話面板（方案 2，需先過設計預覽門）、確認模式細化（待使用者明示）、
+  Webapp deep link（機制已查明：一次性 launch ticket＋`/webapp/launch#fragment`，見 §15；
+  實作待 add-on 部署後實機確認）、多農場/多作物綁定（結構變更）。
 - **P3（v2 願景）**：UNiNUS Notification Hub 統一層。
 
 ## 13. 驗證計畫（.223，僅此環境）
@@ -266,6 +278,23 @@ update_count+1、重設 expires_at）而不是新增訊息；前端以 id+update
 4. 前端：模組加載（任何頁面）、政策分流、對話框/提示條行為、卡片渲染與互動——
    視覺驗證交使用者瀏覽器（agent session 無法渲染 lovelace 視圖，既有教訓）。
 5. 鏡像橋：開 mirror_enabled＋notification-center 在場→push 到達；移除→主流程不受影響。
+
+**驗證結果（2026-12-31，.223，v0.2.1→v0.3.0）**：
+
+1. 速率限制 E2E：`rate_limit_per_min=2` 突發 ×5 → 2 接受／3 拒絕（錯誤訊息含重試秒數）。✓
+2. 鏡像橋 E2E：`mirror_enabled`＋critical → `sensor.notification_feed` 收到 `ai_feed_<id>`
+   （priority critical）；主流程項目同時在場、不受影響。✓
+3. request_ai 端點送達：`hermes_base_url` 指向真實 OpenAI 相容端點 → 狀態 processing、
+   歷史「已送達 agent（HTTP 200），等待結果回報」。✓
+4. start_chat 工作階段填充：`seeded=true`、session `uninus-<hex>` 建立、history 寫入。✓
+5. Options 重載穩定性：3 次 options 變更 → 3 次 reload，entry 皆保持 loaded
+   （v0.2.1 已修 `async_on_unload(task.cancel)` 造成的 failed_unload）。✓
+6. XSS 安全渲染：`<script>` 測試字串以純文字呈現、`window.__uaf_xss` 未執行。✓
+7. 卡片視覺驗證：標題／未結數／過濾徽章／項目清單／頁腳版本皆正常。✓
+
+ Options 流程 REST 備忘（2026.12）：POST body 為**扁平欄位**（非 `{user_input: …}` 包裝）——
+ 2026.12 的 flow resource view 把整個 body 當 user_input 交給 flow schema 驗證，包裝鍵會報
+ 「not a valid option at 'user_input'」。
 
 ## 14. Mockup 索引（設計產物，已驗收）
 
@@ -287,3 +316,13 @@ update_count+1、重設 expires_at）而不是新增訊息；前端以 id+update
 - ~~rate limit~~ v0.2.0 已做（寫入路徑滑動視窗）；多農場綁定／確認模式細化仍列 P2 延期。
 - ~~卡片 P1 未含完整 POPUP 時間軸~~ v0.2.0 已對齊 mockup（⤢ 完整視圖：全文 Markdown＋
   dedupe/過期/更新次數＋相關設備＋全部動作＋完整動作歷史；ESC/遮罩/✕ 關閉，關閉≠已知悉）。
+- ~~請求 done 終態無程式碼路徑~~ v0.3.0 已修：post_message `request_id` 結案（§4.2）。此前卡片 UI
+  與 REQUEST_STATUSES 已定義 done、送達提示詞也含 request_id，但後端從未接通——請求會永久停在
+  processing（agent 未回報或無 agent 時尤然）。
+- 服務回傳值未經 REST 暴露：feed 服務 handler 回傳 dict 但未宣告 response support，REST
+  `?return_response` 回 400「Service does not support responses」；卡片經 WS 指令取回傳值，
+  產品路徑不受影響（後續功課：宣告 response support 供程式化呼叫者取 item_id）。
+- Webapp deep link 機制（2026-12-31 查明）：hermes-agent webapp 採一次性 launch ticket——
+  `launch_link(origin, ticket, query)` → `{origin}/webapp/launch#ticket=…&query=…`
+  （hermes_cli/web_routers/webapp.py）；ticket 須由 server 端簽發（30–60s TTL、一次性），
+  前端無法自構。實作待 add-on 部署後實機確認簽發端點。

@@ -56,6 +56,13 @@ post_message:
         active/snoozed 項目並更新內容，不新增訊息。
       selector:
         text:
+    request_id:
+      name: 結案請求
+      description: >-
+        選填——agent 回報結果時帶入請求 id：將對應請求結案為 done 並連結本訊息。
+        請求需存在、型別為 request、狀態為 queued／processing，否則拒絕本次呼叫。
+      selector:
+        text:
     ttl_hours:
       name: 存活小時
       description: 超過此後自動過期（默認用 Options 的 ttl_hours，上限 720）

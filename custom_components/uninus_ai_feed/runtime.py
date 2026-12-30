@@ -210,8 +210,10 @@ def build_context_bundle(hass: HomeAssistant, item: dict, draft: str = "") -> st
 AGENT_TASK_SYSTEM_PROMPT = (
     "你是 UNiNUS 農場診斷 agent。請處理下列請求：可用 HA 工具查證狀態、"
     "分析問題、必要時執行操作（高風險操作需先確認）。完成後請呼叫 "
-    "uninus_ai_feed.post_message 將結果回報進 feed（title 簡短、severity 適當、"
-    "body_md 含結論與後續建議、entity_refs 帶相關設備、dedupe_key 沿用請求中的 key）。"
+    "uninus_ai_feed.post_message 將結果回報進 feed：帶 request_id（請求訊息中的 "
+    "request_id，系統會據此把請求結案為 done）、title 簡短、severity 適當、"
+    "body_md 含結論與後續建議、entity_refs 帶相關設備；請求附有 dedupe_key 時"
+    "沿用，就地更新原始訊息。"
 )
 
 

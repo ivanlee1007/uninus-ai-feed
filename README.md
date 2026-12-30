@@ -2,6 +2,11 @@
 
 Home Assistant 自訂整合：讓 AI agent（[hermes-ha-addon](https://github.com/WolframRavenwolf/hermes-ha-addon)＋本地端 LLM）隨時把農場診斷與訊息寫入 HA，並經三層觸達使用者——**Lovelace 卡片**（管理面）、**瀏覽器級全域彈層**（任何頁面）、**鈴鐺**（跨重整）。支援已知悉/延後/還原/清除、AI 提議的設備控制（窄白名單＋確認框＋管理員＋按壓重驗證）、**回覆 AI（客制指示）**與**帶入 AI 對話**（多輪長對話 session）。
 
+**v0.3.0**（P2 驗證收尾＋請求生命週期補完）：post_message 新增 `request_id`——agent 回報結果時帶入
+請求 id，系統自動把對應請求結案為 done 並連結結果訊息（修復 done 終態此前無任何程式碼路徑、請求永久
+卡在 processing 的問題）；.223 實機 §13 驗證收尾（速率限制、鏡像橋、端點送達、start_chat 工作階段
+填充、Options 重載穩定性、XSS 安全渲染全數通過）。
+
 **v0.2.0**（P1.5＋P2 切片）：卡片 POPUP 完整視圖（對齊 mockup）、body_md Markdown 安全渲染
 （共用模組，結構性 XSS 免疫）、Lovelace resource 自動註冊（storage mode、版本化 ?v= 收斂、
 解除安裝零殘留）、寫入路徑速率限制（post_message／request_ai 滑動視窗，Options 可調）。
@@ -105,7 +110,7 @@ automation:
 
 卡片「⚡ 請 AI 立即診斷」、每則訊息的「回覆 AI」輸入框、或 automation 排程，全部走
 `uninus_ai_feed.request_ai`；設定 `hermes_base_url` 時主動推送給 agent，否則保持 queued
-等 agent 輪詢。結果由 agent 以 post_message 回報（沿用 dedupe_key 就地更新）。
+等 agent 輪詢。結果由 agent 以 post_message 回報（沿用 dedupe_key 就地更新；帶 request_id 結案請求為 done）。
 
 ### 帶入 AI 對話（L）
 
