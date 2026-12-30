@@ -33,7 +33,7 @@ class UninusAiFeedSensor(SensorEntity):
 
     @property
     def unique_id(self) -> str:
-        return f"{self._entry_id}-feed"
+        return f"{self._entry_id}-feed-v2"
 
     @property
     def native_value(self):

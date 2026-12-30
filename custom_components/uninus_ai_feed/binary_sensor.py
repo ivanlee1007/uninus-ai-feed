@@ -65,7 +65,7 @@ class UninusAiCriticalSensor(_FeedBinaryBase):
 
     @property
     def unique_id(self) -> str:
-        return f"{self._entry_id}-critical"
+        return f"{self._entry_id}-critical-v2"
 
     def _on(self) -> bool:
         return bool(get_store(self._hass).counts()["by_severity"].get("critical"))
@@ -81,7 +81,7 @@ class UninusAiFeedAnySensor(_FeedBinaryBase):
 
     @property
     def unique_id(self) -> str:
-        return f"{self._entry_id}-any"
+        return f"{self._entry_id}-any-v2"
 
     def _on(self) -> bool:
         c = get_store(self._hass).counts()

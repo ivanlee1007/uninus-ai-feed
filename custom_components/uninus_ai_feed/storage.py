@@ -186,7 +186,15 @@ class FeedStore:
         return it
 
     def acknowledge(self, item_id: str, actor: str, now: datetime) -> Optional[dict]:
-        return self._status_change(item_id, "acknowledged", actor, now)
+        it = self.items.get(item_id)
+        if not it or it.get("status") not in ("active", "snoozed"):
+            return None
+        it["status"] = "acknowledged"
+        it["acknowledged_at"] = now.isoformat()
+        it["acknowledged_by"] = actor
+        it["updated_at"] = now.isoformat()
+        self._log(it, now, f"{actor} 已知悉")
+        return it
 
     def snooze(self, item_id: str, hours: int, actor: str, now: datetime) -> Optional[dict]:
         it = self.items.get(item_id)
