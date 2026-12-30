@@ -8,15 +8,14 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import os
+from pathlib import Path
 
 import voluptuous as vol
 
-from homeassistant.components import frontend
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant, ServiceCall
-from homeassistant.exceptions import ServiceValidationError
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.util import dt as dt_util
 
 from . import api as ws_api
@@ -130,10 +129,23 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     hass.data[DOMAIN]["store"] = store
 
     # --- static assets + global notify module (decision: browser-level layer) ---
-    www = os.path.join(os.path.dirname(__file__), "www")
-    hass.http.register_static_path(STATIC_URL_PATH, www, cache_headers=False)
+    # Proven 2026.12 API: async_register_static_paths + StaticPathConfig.
+    from homeassistant.components.http import StaticPathConfig
+
+    await hass.http.async_register_static_paths([
+        StaticPathConfig(
+            STATIC_URL_PATH,
+            str(Path(__file__).parent / "www"),
+            cache_headers=False,
+        )
+    ])
     module_url = f"{STATIC_URL_PATH}/{NOTIFY_MODULE}?v={VERSION}"
-    frontend.add_extra_js_url(hass, module_url)
+    try:
+        from homeassistant.components import frontend
+
+        frontend.add_extra_js_url(hass, module_url)
+    except Exception:  # noqa: BLE001
+        _LOGGER.exception("add_extra_js_url failed (notify module won't load)")
     hass.data[DOMAIN]["module_url"] = module_url
 
     # --- services (single write path; agent + automation + manual all use these) ---
@@ -184,7 +196,12 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     if ok:
         url = hass.data.get(DOMAIN, {}).get("module_url")
         if url:
-            frontend.remove_extra_js_url(hass, url)
+            try:
+                from homeassistant.components import frontend
+
+                frontend.remove_extra_js_url(hass, url)
+            except Exception:  # noqa: BLE001
+                pass
         for svc in (SVC_POST_MESSAGE, SVC_ACKNOWLEDGE, SVC_SNOOZE,
                     SVC_RESTORE, SVC_CLEAR, SVC_REQUEST_AI):
             hass.services.async_remove(DOMAIN, svc)
@@ -218,7 +235,7 @@ def _make_post(hass: HomeAssistant):
         try:
             normalized = normalize_message(data, allowlist)
         except ValidationError as exc:
-            raise ServiceValidationError(f"post_message 內容未通過驗證：{exc}") from exc
+            raise HomeAssistantError(f"post_message 內容未通過驗證：{exc}") from exc
         now = dt_util.now()
         item, created = store.upsert_message(normalized, now)
         await store.async_save()
@@ -246,15 +263,15 @@ def _make_ack(hass: HomeAssistant):
         elif call.data.get("item_id"):
             it = store.acknowledge(call.data["item_id"], actor, now)
             if it is None:
-                raise ServiceValidationError("找不到可已知悉的項目（可能已結案）")
+                raise HomeAssistantError("找不到可已知悉的項目（可能已結案）")
             acked.append(it)
         elif call.data.get("dedupe_key"):
             target = store.find_by_dedupe(call.data["dedupe_key"])
             if target is None:
-                raise ServiceValidationError("dedupe_key 沒有對應的 active 項目")
+                raise HomeAssistantError("dedupe_key 沒有對應的 active 項目")
             acked.append(store.acknowledge(target["id"], actor, now))
         else:
-            raise ServiceValidationError("需指定 item_id、dedupe_key 或 all_active")
+            raise HomeAssistantError("需指定 item_id、dedupe_key 或 all_active")
         for it in acked:
             await dismiss_notification(hass, it)
             fire_item_event(hass, "acknowledged", it, store)
@@ -272,7 +289,7 @@ def _make_snooze(hass: HomeAssistant):
         actor = await actor_name(hass, call.context)
         it = store.snooze(call.data["item_id"], hours, actor, now)
         if it is None:
-            raise ServiceValidationError("找不到可延後的項目")
+            raise HomeAssistantError("找不到可延後的項目")
         await store.async_save()
         fire_item_event(hass, "snoozed", it, store)
         return {"item_id": it["id"], "snoozed_until": it.get("snoozed_until")}
@@ -286,7 +303,7 @@ def _make_restore(hass: HomeAssistant):
         actor = await actor_name(hass, call.context)
         it = store.restore(call.data["item_id"], actor, now)
         if it is None:
-            raise ServiceValidationError("只有已知悉的項目可以還原")
+            raise HomeAssistantError("只有已知悉的項目可以還原")
         await store.async_save()
         fire_item_event(hass, "restored", it, store)
         return {"item_id": it["id"]}
@@ -303,7 +320,7 @@ def _make_clear(hass: HomeAssistant):
             actor=actor,
         )
         if not cleared:
-            raise ServiceValidationError("沒有可清除的項目")
+            raise HomeAssistantError("沒有可清除的項目")
         for it in cleared:
             await dismiss_notification(hass, it)
             fire_item_event(hass, "cleared", it, store)
@@ -318,9 +335,9 @@ def _make_request(hass: HomeAssistant):
         opts = get_options(hass)
         prompt = str(call.data["prompt"]).strip()
         if not prompt:
-            raise ServiceValidationError("prompt 不可為空")
+            raise HomeAssistantError("prompt 不可為空")
         if len(prompt) > CAP_PROMPT:
-            raise ServiceValidationError(f"prompt 過長（上限 {CAP_PROMPT}）")
+            raise HomeAssistantError(f"prompt 過長（上限 {CAP_PROMPT}）")
         item_id = call.data.get("item_id")
         linked = store.get(item_id) if item_id else None
         now = dt_util.now()
