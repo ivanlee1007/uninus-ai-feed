@@ -1,6 +1,9 @@
 {
   "domain": "uninus_ai_feed",
   "name": "UNiNUS AI Feed",
+  "after_dependencies": [
+    "lovelace"
+  ],
   "codeowners": [
     "@ivanlee1007"
   ],
