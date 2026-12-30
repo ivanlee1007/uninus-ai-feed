@@ -242,10 +242,17 @@ update_count+1、重設 expires_at）而不是新增訊息；前端以 id+update
 - **P1（本 repo，已提交）**：後端全量（const/validation/storage/runtime/api/__init__/
   config_flow/sensor/binary_sensor/services.yaml/translations）；前端 P1（全域模組＋卡片）；
   單元測試 17 支（驗證/安全核心）。
-- **P1.5（下一步）**：.223 部署驗證（HACS→重啟→REST/WS 探針→實體→彈窗 E2E→鏡像橋 E2E；
-  視覺驗證交使用者瀏覽器）；Hassfest/pytest（HA dev 環境）。
-- **P2**：Markdown 渲染（sanitize）、Lovelace resource 自動註冊、HA 內建 AI 對話面板（方案 2）、
-  確認模式（高危操作提議制）、Webapp deep link、rate limit、多農場/多作物綁定。
+- **P1.5（完成，2026-12-30）**：.223 部署驗證已於 v0.1.0–v0.1.2 閉環（REST/WS 探針、實體、
+  彈窗/提示條/鈴鐺三層 E2E、鏡像橋軟依賴路徑）；卡片 POPUP 完整視圖已對齊 mockup；
+  CI 已建立（verify＋card＋hassfest 三 legs）。
+- **P2（部分完成，2026-12-30，v0.2.0）**：Markdown 安全渲染（共用模組 `uninus_ai_feed_md.js`，
+  結構性 XSS 免疫：token 解析＋createElement/textContent、http/https only、innerHTML 封鎖測試）、
+  Lovelace resource 自動註冊（移植 device-monitor-center v0.8.12 收斂模式：bounded retry、
+  own-host ownership、storage-mode gating、?v= 收養/去重/就地升級、解除安裝零殘留）、
+  rate limit（post_message／request_ai 每來源＋全局滑動視窗，`rate_limit_per_min` Options，0＝關閉）。
+  **仍列 P2 延期**：HA 內建 AI 對話面板（方案 2）、確認模式細化（現行 actuate 已含確認框＋
+  按壓重驗證，細化需求待使用者明示）、Webapp deep link（格式待 add-on 實機確認；後備路徑已實作）、
+  多農場/多作物綁定（單 entry 架構擴張，屬結構變更）。
 - **P3（v2 願景）**：UNiNUS Notification Hub 統一層。
 
 ## 13. 驗證計畫（.223，僅此環境）
@@ -271,8 +278,12 @@ update_count+1、重設 expires_at）而不是新增訊息；前端以 id+update
 
 ## 15. 已知限制與後續功課
 
-- body_md 以純文字呈現（Markdown 渲染＋sanitize 列 P2）。
+- ~~body_md 以純文字呈現~~ v0.2.0 已渲染 Markdown 安全子集（區塊：圍欄代碼/標題/清單/引用/
+  分隔線/段落；行內：粗體/斜體/刪除線/行內碼/http(s) 連結/跳脫字元；無表格、無圖片、
+  無裸網址自動連結、無底線斜體——避免破壞 entity id 文字；超出子集為純文字）。
 - Webapp deep link（直接指定 session）格式待實機確認。
-- Lovelace resource 自動註冊未做（防覆蓋事故，先手動＋文件）。
-- rate limit／多農場綁定／確認模式列 P2。
-- 卡片 P1 未含完整 POPUP 時間軸（以展開＋動作歷史替代，P1.5 対齊 mockup）。
+- ~~Lovelace resource 自動註冊未做~~ v0.2.0 已做（僅 storage mode；YAML mode 跳過並記警告，
+  手動方式保留為 fallback；收斂語意見 README「卡片」節）。
+- ~~rate limit~~ v0.2.0 已做（寫入路徑滑動視窗）；多農場綁定／確認模式細化仍列 P2 延期。
+- ~~卡片 P1 未含完整 POPUP 時間軸~~ v0.2.0 已對齊 mockup（⤢ 完整視圖：全文 Markdown＋
+  dedupe/過期/更新次數＋相關設備＋全部動作＋完整動作歷史；ESC/遮罩/✕ 關閉，關閉≠已知悉）。

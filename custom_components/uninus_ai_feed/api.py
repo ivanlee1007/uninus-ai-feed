@@ -27,6 +27,9 @@ from .const import (
     WS_LIST,
     WS_SNAPSHOT,
     WS_START_CHAT,
+    MARKDOWN_MODULE,
+    STATIC_URL_PATH,
+    VERSION,
 )
 from .runtime import (
     build_context_bundle,
@@ -58,6 +61,11 @@ def _connection_is_admin(connection: Any) -> bool:
 def _connection_actor(connection: Any) -> str:
     user = getattr(connection, "user", None)
     return getattr(user, "name", None) or "automation"
+
+
+def _md_url() -> str:
+    """Versioned URL of the shared Markdown module (card + notify import it)."""
+    return f"{STATIC_URL_PATH}/{MARKDOWN_MODULE}?v={VERSION}"
 
 
 def _full(store, item: dict) -> dict:
@@ -100,6 +108,7 @@ def async_setup(hass: HomeAssistant) -> None:
             },
             "is_admin": _connection_is_admin(connection),
             "server_time": dt_util.utcnow().isoformat(),
+            "md_url": _md_url(),
         })
 
     @websocket_api.websocket_command({vol.Required("type"): WS_SNAPSHOT})
@@ -122,6 +131,7 @@ def async_setup(hass: HomeAssistant) -> None:
             },
             "is_admin": _connection_is_admin(connection),
             "hermes_webapp_url": opts.get("hermes_webapp_url") or "",
+            "md_url": _md_url(),
         })
 
     @websocket_api.websocket_command({

@@ -22,6 +22,7 @@ from .const import (
     MIRROR_PUSH_SERVICE,
     NOTIF_ID_PREFIX,
     POPUP_POLICY_DEFAULTS,
+    RATE_LIMIT_PER_MIN_DEFAULT,
     SEVERITY_LABELS,
 )
 from .storage import FeedStore
@@ -49,6 +50,7 @@ DEFAULTS: dict[str, Any] = {
     "mirror_enabled": False,
     "ttl_hours": DEFAULT_TTL_HOURS,
     "snooze_default_hours": DEFAULT_SNOOZE_HOURS,
+    "rate_limit_per_min": RATE_LIMIT_PER_MIN_DEFAULT,
 }
 
 

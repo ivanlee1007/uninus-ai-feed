@@ -2,13 +2,16 @@
 from __future__ import annotations
 
 DOMAIN = "uninus_ai_feed"
-VERSION = "0.1.2"
+VERSION = "0.2.0"
 
 # --- platforms / static assets ---
 STATIC_URL_PATH = "/uninus_ai_feed"
 NOTIFY_MODULE = "uninus_ai_feed_notify.js"
 CARD_FILE = "uninus_ai_feed_card.js"
 CARD_ELEMENT = "uninus-ai-feed-card"
+# Lovelace card resource path (auto-registered in storage mode; ?v= busts cache)
+CARD_RESOURCE_PATH = f"{STATIC_URL_PATH}/{CARD_FILE}"
+MARKDOWN_MODULE = "uninus_ai_feed_md.js"
 
 # --- services ---
 SVC_POST_MESSAGE = "post_message"
@@ -48,6 +51,11 @@ REQUEST_STATUSES = ("queued", "processing", "done", "failed")
 DEFAULT_TTL_HOURS = 72
 DEFAULT_SNOOZE_HOURS = 1
 SNOOZE_CHOICES = (1, 2, 8)
+# Write-path abuse control: max post_message / request_ai calls per minute
+# (per source key and globally). 0 disables. Runaway agent loops are the risk;
+# legitimate cron health checks post a handful per hour.
+RATE_LIMIT_PER_MIN_DEFAULT = 60
+RATE_LIMIT_PER_MIN_MAX = 600
 POPUP_POLICY_DEFAULTS = {"critical": "dialog", "warning": "toast", "info": "toast"}
 DEFAULT_ALLOWLIST = [
     "switch.turn_on",

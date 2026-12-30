@@ -3,6 +3,8 @@ post_message:
   description: >-
     寫入一條訊息到 AI 診斷 feed。agent、automation、手動共用這單一寫入路徑；
     帶相同 dedupe_key 的 active 項目會就地更新而不是產生新訊息。
+    受寫入速率限制（Options rate_limit_per_min，預設每分鐘 60 次、0＝關閉）：
+    每來源與全局各一個滑動視窗，超限時拒絕並提示稍後重試。
     actions 結構（選填，陣列）：kind 為 feedback / ack / actuate / link / snooze；
     actuate 需 service、target（必須在 entity_refs 內且在白名單）、confirm_text。
   fields:

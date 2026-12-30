@@ -2,6 +2,10 @@
 
 Home Assistant 自訂整合：讓 AI agent（[hermes-ha-addon](https://github.com/WolframRavenwolf/hermes-ha-addon)＋本地端 LLM）隨時把農場診斷與訊息寫入 HA，並經三層觸達使用者——**Lovelace 卡片**（管理面）、**瀏覽器級全域彈層**（任何頁面）、**鈴鐺**（跨重整）。支援已知悉/延後/還原/清除、AI 提議的設備控制（窄白名單＋確認框＋管理員＋按壓重驗證）、**回覆 AI（客制指示）**與**帶入 AI 對話**（多輪長對話 session）。
 
+**v0.2.0**（P1.5＋P2 切片）：卡片 POPUP 完整視圖（對齊 mockup）、body_md Markdown 安全渲染
+（共用模組，結構性 XSS 免疫）、Lovelace resource 自動註冊（storage mode、版本化 ?v= 收斂、
+解除安裝零殘留）、寫入路徑速率限制（post_message／request_ai 滑動視窗，Options 可調）。
+
 完整設計與決策記錄（A–L）見 **[docs/DESIGN.md](docs/DESIGN.md)**；互動原型見 `docs/mockups/`。
 
 ## 安裝
@@ -16,12 +20,17 @@ Home Assistant 自訂整合：讓 AI agent（[hermes-ha-addon](https://github.co
 複製 `custom_components/uninus_ai_feed/` 到 HA 設定目錄的 `custom_components/`，重新啟動。
 
 ### 卡片（Lovelace resource）
-設定 → 儀表板 → 資源（或 `configuration.yaml`）加入：
+
+**v0.2.0 起自動註冊**：整合啟動時以背景收斂任務把 `/uninus_ai_feed/uninus_ai_feed_card.js?v=<版本>`
+註冊進 Lovelace resource（僅 storage mode；YAML mode 會跳過並記警告，改用下方手動方式）。
+收斂採「收養＋去重＋就地升級」語意：升級後舊 `?v=` 自動更新、不產生重複項目、外機路徑永不觸碰。
+
+YAML mode 或自動註冊不可用時手動加入（設定 → 儀表板 → 資源，或 `configuration.yaml`）：
 
 ```yaml
 lovelace:
   resources:
-    - url: /uninus_ai_feed/uninus_ai_feed_card.js?v=0.1.0
+    - url: /uninus_ai_feed/uninus_ai_feed_card.js?v=0.2.0
       type: module
 ```
 
@@ -49,6 +58,7 @@ max_items: 20
 | `mirror_enabled` | 否 | 鏡像橋：緊急/警告同步推給 ha-notification-center（軟依賴） |
 | `ttl_hours` | 72 | 訊息存活小時（1–720） |
 | `snooze_default_hours` | 1 | 延後預設（1/2/8） |
+| `rate_limit_per_min` | 60 | 寫入速率上限（post_message／request_ai 各自每來源與全局每分鐘次數；0＝關閉） |
 
 ## 使用例
 
@@ -107,7 +117,11 @@ automation:
 - AI 提議的設備控制：白名單（Options，預設窄）×黑名單（硬編碼，優先）×目標限該訊息
   entity_refs×確認框×管理員限定×**按壓時伺服器端重驗證**（`execute_action` WS）×全程動作歷史稽核。
 - 使用者輸入的文字＝使用者意圖；AI 提議的按鈕＝模型輸出（受白名單約束）。
-- 所有前端文字以 textContent 渲染（XSS-safe）。
+- 所有前端文字以 textContent 渲染（XSS-safe）；body_md 的 Markdown 渲染為**結構性免疫**：
+  解析器只產生 token、渲染器只用 createElement/textContent（測試以 Proxy 封鎖 innerHTML），
+  連結只允許 http/https，原始 HTML 標籤一律呈現為純文字。
+- 寫入路徑速率限制：post_message／request_ai 各有每來源＋全局滑動視窗（`rate_limit_per_min`，
+  0＝關閉），封鎖失控 agent／automation 迴圈洗版。
 
 ## 與 ha-notification-center 的關係
 
@@ -119,10 +133,11 @@ automation:
 
 ```
 custom_components/uninus_ai_feed/
-├── __init__.py        # 服務註冊、前端掛載、maintenance
-├── api.py             # WS：list/snapshot/execute_action/start_chat
-├── config_flow.py     # 首次精霊＋Options（selector schema）
-├── const.py           # 網域/枚舉/默認值/黑名單
+├── __init__.py        # 服務註冊、前端掛載、resource 自動註冊、maintenance、速率限制
+├── api.py             # WS：list/snapshot/execute_action/start_chat（含 md_url 下發）
+├── config_flow.py     # 首次精靈＋Options（selector schema）
+├── const.py           # 網域/枚舉/預設值/黑名單/版本契約
+├── rate_limit.py      # 滑動視窗速率限制器（純函數，無 HA 依賴）
 ├── runtime.py         # 選項合併、事件、鈴鐺、鏡像橋、Hermes 推送
 ├── storage.py         # FeedStore（持久化、環形緩衝、dedupe upsert）
 ├── validation.py      # 純函數驗證層（含安全核心）
@@ -130,8 +145,14 @@ custom_components/uninus_ai_feed/
 ├── services.yaml / strings.json / translations/
 └── www/
     ├── uninus_ai_feed_notify.js  # 全域通知模組（add_extra_js_url）
-    └── uninus_ai_feed_card.js    # Lovelace 卡片
-tests/test_validation.py          # 單元測試（無需 HA）：python tests/test_validation.py
+    ├── uninus_ai_feed_card.js    # Lovelace 卡片（POPUP 完整視圖）
+    └── uninus_ai_feed_md.js      # Markdown 安全渲染共用模組（card/notify 共用）
+tests/
+├── test_validation.py        # 驗證層單元測試（無需 HA）
+├── test_rate_limit.py        # 速率限制器單元測試（無需 HA）
+├── test_version_contract.py  # 版本契約：manifest == const == card
+├── test_card_resource.py     # resource 自動註冊/收斂/解除安裝（fake-hass）
+└── markdown.test.cjs         # Markdown 渲染安全測試（node --test tests/）
 docs/DESIGN.md                    # 完整設計規範（決策 A–L）
 docs/mockups/                     # 已驗收的互動原型
 ```

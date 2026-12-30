@@ -3,18 +3,26 @@
 Layers 2+3 of the design (docs/DESIGN.md): persistent AI diagnostic feed with
 services, websocket API, entities, bell-layer notifications, and the global
 notify module registered through frontend.add_extra_js_url.
+
+v0.2.0 adds (docs/DESIGN.md §12 P2):
+- Lovelace card resource auto-registration (storage mode), ported from the
+  proven uninus_device_monitor_center v0.8.12 pattern: bounded-retry
+  convergence, own-host ownership, versioned ?v= dedupe, uninstall cleanup.
+- Write-path rate limiting (post_message / request_ai) against runaway loops.
 """
 from __future__ import annotations
 
 import asyncio
 import logging
+import time
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import voluptuous as vol
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
-from homeassistant.core import HomeAssistant, ServiceCall
+from homeassistant.core import CoreState, HomeAssistant, ServiceCall
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.util import dt as dt_util
 
@@ -23,8 +31,10 @@ from .const import (
     CAP_HISTORY,
     CAP_PROMPT,
     CATEGORIES,
+    CARD_RESOURCE_PATH,
     DOMAIN,
     PRUNE_INTERVAL_SEC,
+    RATE_LIMIT_PER_MIN_DEFAULT,
     SEVERITIES,
     STATIC_URL_PATH,
     SVC_ACKNOWLEDGE,
@@ -36,6 +46,7 @@ from .const import (
     VERSION,
     NOTIFY_MODULE,
 )
+from .rate_limit import SlidingWindowLimiter
 from .runtime import (
     AGENT_TASK_SYSTEM_PROMPT,
     actor_name,
@@ -55,6 +66,13 @@ from .validation import ValidationError, normalize_message
 _LOGGER = logging.getLogger(__name__)
 
 PLATFORMS = [Platform.SENSOR, Platform.BINARY_SENSOR]
+# Shared-resource lifecycle sentinels (hass.data keys), ported from the shipped
+# uninus_device_monitor_center / nutrient-tank / water-control pattern: the
+# lock serialises the startup task against entry-setup repairs; the flag stops
+# a still-pending startup task from re-adding the resource after an uninstall
+# removed it.
+_RESOURCE_LOCK = f"{DOMAIN}.dashboard_resource_lock"
+_RESOURCE_REMOVED = f"{DOMAIN}.dashboard_resource_removed"
 
 SVC_POST_SCHEMA = vol.Schema(
     {
@@ -103,11 +121,212 @@ SVC_REQUEST_SCHEMA = vol.Schema(
 )
 
 
+# ---------------------------------------------------------- card resource
+# Ported from the proven uninus_device_monitor_center v0.8.12 pattern
+# (nutrient-tank / water-control lineage): Marketplace/HACS installs do not
+# register the Lovelace resource, and a one-shot registration races Lovelace's
+# own setup (our entry can be set up first on a cold start). Convergence is
+# therefore a bounded background retry; ownership is own-host-only; the
+# versioned ?v= URL dedupes and upgrades in place; uninstall removes it.
+
+
+def _ours(hass: HomeAssistant, url: str) -> bool:
+    """True only for resources pointing at this integration's own card module.
+
+    A relative URL on our path is always ours. An absolute URL counts only on
+    one of the host's own addresses (server_host / internal_url / external_url)
+    — a foreign host serving the same path belongs to someone else and must
+    never be touched or deduped against.
+    """
+    parts = urlsplit(url)
+    if parts.path != CARD_RESOURCE_PATH:
+        return False
+    if not parts.netloc:
+        return True
+    own = [getattr(hass.config, "server_host", None)]
+    for field in ("internal_url", "external_url"):
+        value = getattr(hass.config, field, None)
+        if value:
+            own.append(urlsplit(value).netloc)
+    own = [value for value in own if value]
+    if not own:
+        return False
+    for value in own:
+        if parts.netloc == value:
+            return True
+        own_host = urlsplit(f"http://{value}").hostname
+        if parts.hostname and parts.hostname == own_host:
+            return True
+    return False
+
+
+def _storage_resources(hass: HomeAssistant):
+    """The Lovelace resource collection, but only in storage mode.
+
+    YAML-mode Lovelace keeps resources in configuration.yaml — that collection
+    is read-only and must never be written. ``resource_mode`` is the current
+    attribute; ``mode`` is the older name (both probed, ported from shipped).
+    Returns None when Lovelace is absent or not in storage mode.
+    """
+    from homeassistant.components.lovelace.const import LOVELACE_DATA, MODE_STORAGE
+
+    lovelace = hass.data.get(LOVELACE_DATA)
+    mode = getattr(lovelace, "resource_mode", None)
+    if mode is None:
+        mode = getattr(lovelace, "mode", None)
+    return getattr(lovelace, "resources", None) if mode == MODE_STORAGE else None
+
+
+def _card_resource_url() -> str:
+    """Versioned module URL — the ``?v=`` query busts browser caches."""
+    return f"{CARD_RESOURCE_PATH}?v={VERSION}"
+
+
+async def _async_converge_card_resource(hass: HomeAssistant) -> None:
+    """Create or update the Lovelace card resource so the dashboard loads it.
+
+    Converges to exactly one versioned resource: adopts (and dedupes) any
+    existing copy of ours — unversioned, stale-version, or duplicated —
+    updating it in place, and never touches foreign-host resources. Best
+    effort: a failure logs the manual remedy and never breaks setup.
+    """
+    resources = _storage_resources(hass)
+    if resources is None:
+        _LOGGER.warning(
+            "Card resource registration skipped (Lovelace storage mode "
+            "unavailable). Add it manually under Settings > Dashboards > "
+            "Resources: %s",
+            CARD_RESOURCE_PATH,
+        )
+        return
+    desired = _card_resource_url()
+    try:
+        await resources.async_get_info()
+        items = [item for item in resources.async_items()]
+        ours = [item for item in items if _ours(hass, item.get("url") or "")]
+        keep = next((item for item in ours if item.get("url") == desired), None)
+        if keep is None:
+            keep = ours[0] if ours else None
+        if keep is None:
+            await resources.async_create_item({"res_type": "module", "url": desired})
+            _LOGGER.info("Registered card resource %s", desired)
+            return
+        if keep.get("url") != desired or keep.get("type") != "module":
+            await resources.async_update_item(
+                keep["id"], {"res_type": "module", "url": desired}
+            )
+        for item in ours:
+            if item["id"] != keep["id"]:
+                await resources.async_delete_item(item["id"])
+        _LOGGER.info("Converged card resource to %s", desired)
+    except Exception:  # noqa: BLE001 - registration is best effort
+        _LOGGER.exception(
+            "Could not register the card resource; add it manually under "
+            "Settings > Dashboards > Resources: %s",
+            desired,
+        )
+
+
+async def _async_ensure_card_resource(hass: HomeAssistant) -> None:
+    """Serialise the startup task and the config-entry repair of the resource."""
+    async with hass.data.setdefault(_RESOURCE_LOCK, asyncio.Lock()):
+        await _async_converge_card_resource(hass)
+
+
+def _async_schedule_resource_registration(hass: HomeAssistant) -> None:
+    """Converge the card resource once the Lovelace collection is ready.
+
+    A one-shot check raced Lovelace's own setup: our entry can be set up
+    first on a cold start, the resource would then never register, and nothing
+    errored. Run a bounded background retry instead — poll for the dependency,
+    break early when the core is already running without it (a minimal test
+    core: it will never appear), then converge under the lock unless an
+    uninstall removed the entry in the meantime.
+    """
+    from homeassistant.components.lovelace.const import LOVELACE_DATA
+
+    async def _ensure_when_ready() -> None:
+        for _ in range(10):
+            lovelace = hass.data.get(LOVELACE_DATA)
+            if lovelace is not None and getattr(lovelace, "resources", None) is not None:
+                break
+            if hass.state is CoreState.running:
+                break
+            await asyncio.sleep(0.5)
+        async with hass.data.setdefault(_RESOURCE_LOCK, asyncio.Lock()):
+            if not hass.data.get(_RESOURCE_REMOVED):
+                await _async_converge_card_resource(hass)
+
+    hass.async_create_task(_ensure_when_ready())
+
+
+async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Remove the shared card resource once the entry is uninstalled.
+
+    Mirrors the service-residue discipline: the resource is shared by every
+    entry of the domain, so it only goes away with the last one. The removed
+    flag stops a still-pending startup task from re-adding it moments later;
+    a warm reinstall re-registers through the entry-setup repair.
+    """
+    async with hass.data.setdefault(_RESOURCE_LOCK, asyncio.Lock()):
+        if any(
+            other.entry_id != entry.entry_id
+            for other in hass.config_entries.async_entries(DOMAIN)
+        ):
+            return
+        hass.data[_RESOURCE_REMOVED] = True
+        resources = _storage_resources(hass)
+        if resources is None:
+            return
+        await resources.async_get_info()
+        for item in list(resources.async_items()):
+            if _ours(hass, item.get("url") or ""):
+                await resources.async_delete_item(item["id"])
+
+
+# ---------------------------------------------------------- rate limiting
+
+
+def _rate_limit_error(
+    hass: HomeAssistant, opts: dict, limiter_name: str, *keys: str
+) -> "HomeAssistantError | None":
+    """Sliding-window abuse control for the write paths (DESIGN.md §12 P2).
+
+    Returns None when allowed, otherwise a HomeAssistantError carrying the
+    retry hint. ``limit <= 0`` disables limiting. Each key is checked with its
+    own window; a denial records nothing. Callers pass the specific key first
+    and the global key last so the more specific budget is consumed first.
+    """
+    limiter = (
+        hass.data.get(DOMAIN, {}).get("rate_limiters", {}).get(limiter_name)
+    )
+    if limiter is None:
+        return None
+    limit = int(opts.get("rate_limit_per_min", RATE_LIMIT_PER_MIN_DEFAULT))
+    if limit <= 0:
+        return None
+    now = time.monotonic()
+    for key in keys:
+        if not limiter.allow(key, now, limit):
+            retry = max(1.0, limiter.retry_after(key, now))
+            return HomeAssistantError(
+                f"已達寫入速率上限（{limit} 次/分鐘，{key}），"
+                f"請於 {retry:.0f} 秒後重試"
+            )
+    return None
+
+
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     hass.data.setdefault(DOMAIN, {})
     store = FeedStore(hass)
     await store.async_load()
     hass.data[DOMAIN]["store"] = store
+    # Write-path rate limiters (DESIGN.md §12 P2): one per service family so
+    # a post_message storm cannot exhaust the request_ai budget and vice versa.
+    hass.data[DOMAIN]["rate_limiters"] = {
+        "post": SlidingWindowLimiter(),
+        "request": SlidingWindowLimiter(),
+    }
 
     # --- static assets + global notify module (decision: browser-level layer) ---
     # Proven 2026.12 API: async_register_static_paths + StaticPathConfig.
@@ -129,6 +348,13 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         _LOGGER.exception("add_extra_js_url failed (notify module won't load)")
     hass.data[DOMAIN]["module_url"] = module_url
 
+    # --- Lovelace card resource (v0.2.0, storage mode only) ---
+    # Bounded background retry: Lovelace may set up after this component.
+    # A fresh (re)install supersedes any stale removal flag from a previous
+    # uninstall, so the scheduled convergence is not blocked by it.
+    hass.data.pop(_RESOURCE_REMOVED, None)
+    _async_schedule_resource_registration(hass)
+
     # --- services (single write path; agent + automation + manual all use these) ---
     hass.services.async_register(DOMAIN, SVC_POST_MESSAGE, _make_post(hass), schema=SVC_POST_SCHEMA)
     hass.services.async_register(DOMAIN, SVC_ACKNOWLEDGE, _make_ack(hass), schema=SVC_ACK_SCHEMA)
@@ -149,6 +375,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         while True:
             try:
                 await asyncio.sleep(PRUNE_INTERVAL_SEC)
+                # Opportunistic rate-limiter housekeeping: drop keys whose
+                # window emptied so a long-running core does not accumulate
+                # per-source deques (bounded by the prune, not by traffic).
+                for lim in hass.data.get(DOMAIN, {}).get("rate_limiters", {}).values():
+                    lim.prune(time.monotonic())
                 expired = store.maintenance()
                 for it in expired:
                     await dismiss_notification(hass, it)
@@ -211,6 +442,13 @@ def _make_post(hass: HomeAssistant):
         allowlist = get_allowlist(opts)
         data = dict(call.data)
         src = data.pop("source", "agent")
+        # Rate limit first (before validation/persistence work): per-source key
+        # plus a global key so rotating source names cannot bypass the budget.
+        err = _rate_limit_error(
+            hass, opts, "post", f"post:{str(src)[:64]}", "post:__global__"
+        )
+        if err is not None:
+            raise err
         data["source"] = {"kind": src if src in ("agent", "cron", "automation", "manual") else "manual",
                           "name": src}
         try:
@@ -319,6 +557,14 @@ def _make_request(hass: HomeAssistant):
             raise HomeAssistantError("prompt 不可為空")
         if len(prompt) > CAP_PROMPT:
             raise HomeAssistantError(f"prompt 過長（上限 {CAP_PROMPT}）")
+        # Rate limit (separate budget from post_message): per-actor key plus a
+        # global key, so a stuck automation loop cannot exhaust the feed.
+        actor_pre = await actor_name(hass, call.context)
+        err = _rate_limit_error(
+            hass, opts, "request", f"request:{actor_pre[:64]}", "request:__global__"
+        )
+        if err is not None:
+            raise err
         item_id = call.data.get("item_id")
         linked = store.get(item_id) if item_id else None
         now = dt_util.now()

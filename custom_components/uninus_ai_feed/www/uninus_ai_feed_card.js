@@ -1,7 +1,11 @@
 // UNiNUS AI Feed — Lovelace 卡片（layer 1：農場場內的管理面）
 // 設計依據：docs/mockups/card-v0.2.html 與 docs/DESIGN.md 決策 A–F、H、K、L。
 // P1：事件驅動 + 60 秒輪詢（generation guard 防 stale render）。
+// v0.2.0：POPUP 完整視圖（對齊 mockup）、body_md Markdown 安全渲染
+// （uninus_ai_feed_md.js，dynamic import + 純文字 fallback）、重渲染期間
+// 的焦點/彈窗滾動保存（family 慣例，源自 device-monitor-center v0.8.3/0.8.13）。
 const CARD_TAG = "uninus-ai-feed-card";
+const CARD_VERSION = "0.2.0";
 const EV = "uninus_ai_feed_event";
 const SEV_LABEL = { critical: "緊急", warning: "警告", info: "資訊" };
 const CAT_LABEL = { irrigation: "灌溉", climate: "環境", device: "設備", pest: "病蟲害", insight: "AI 洞察", system: "系統" };
@@ -27,6 +31,13 @@ class UninusAiFeedCard extends HTMLElement {
     this._replyStatus = new Map();// itemId -> {text, cls}
     this._poll = null;
     this._debounce = null;
+    // v0.2.0: shared Markdown module (dynamic import; plain-text fallback)
+    this._md = null;
+    this._mdUrl = "";
+    this._mdLoading = false;
+    // v0.2.0: POPUP full-view state (mockup card-v0.2.html §POPUP)
+    this._popup = null;          // item id or null
+    this._escBound = false;
   }
 
   setConfig(config) {
@@ -68,6 +79,7 @@ class UninusAiFeedCard extends HTMLElement {
     this._subGen += 1;
     if (this._poll) clearInterval(this._poll);
     this._poll = null;
+    this._unbindEsc();
   }
 
   // ---------- data ----------
@@ -85,6 +97,11 @@ class UninusAiFeedCard extends HTMLElement {
       this._counts = res.counts || {};
       this._isAdmin = !!res.is_admin;
       this._policy = res.policy || {};
+      // v0.2.0: shared Markdown module (versioned URL from the backend)
+      if (res.md_url && res.md_url !== this._mdUrl) {
+        this._mdUrl = res.md_url;
+        this._loadMd();
+      }
       this._render();
     } catch (e) {
       console.warn("[uaf-card] refresh failed", e);
@@ -122,6 +139,142 @@ class UninusAiFeedCard extends HTMLElement {
     return this._hass.callService("uninus_ai_feed", name, data);
   }
 
+  // ---------- v0.2.0: Markdown 模組（UMD；import 後從 self 取用） ----------
+  async _loadMd() {
+    if (this._mdLoading) return;
+    this._mdLoading = true;
+    try {
+      await import(this._mdUrl);
+      this._md = self.UninusAiFeedMarkdown || null;
+    } catch (e) {
+      //  graceful degradation：維持純文字渲染（P1 行為）
+      console.warn("[uaf-card] markdown module failed to load; plain text", e);
+      this._md = null;
+    }
+    if (this.isConnected) this._render();
+  }
+
+  _renderBody(el, text) {
+    const t = text || "";
+    if (this._md && t) {
+      try {
+        this._md.renderMarkdown(el, t);
+        return;
+      } catch (e) {
+        /* fall through to plain text */
+      }
+    }
+    el.textContent = t;
+  }
+
+  _mdPlain(text) {
+    const t = text || "";
+    if (this._md) {
+      try {
+        return this._md.markdownToPlain(t);
+      } catch (e) {
+        /* fall through */
+      }
+    }
+    return t;
+  }
+
+  // ---------- v0.2.0: POPUP 完整視圖（close ≠ 已知悉） ----------
+  _openPopup(id) {
+    this._popup = id;
+    this._bindEsc();
+    this._render();
+  }
+
+  _closePopup() {
+    this._popup = null;
+    this._unbindEsc();
+    this._render();
+  }
+
+  _bindEsc() {
+    if (this._escBound) return;
+    this._escBound = true;
+    this._escHandler = (ev) => {
+      if (ev.key === "Escape" && this._popup) this._closePopup();
+    };
+    document.addEventListener("keydown", this._escHandler);
+  }
+
+  _unbindEsc() {
+    if (!this._escBound) return;
+    this._escBound = false;
+    document.removeEventListener("keydown", this._escHandler);
+    this._escHandler = null;
+  }
+
+  _buildPopup(it) {
+    const mask = document.createElement("div");
+    mask.className = "afc-pop-mask";
+    mask.addEventListener("click", (ev) => {
+      if (ev.target === mask) this._closePopup(); // 關閉≠已知悉
+    });
+    const dlg = document.createElement("div");
+    dlg.className = "afc-pop";
+    dlg.setAttribute("role", "dialog");
+    dlg.setAttribute("aria-modal", "true");
+    dlg.setAttribute("aria-label", it.title || "訊息");
+
+    const head = document.createElement("div");
+    head.className = "afc-pop-head";
+    const dot = document.createElement("span");
+    dot.className = "afc-dot " + it.severity;
+    head.appendChild(dot);
+    const title = document.createElement("div");
+    title.className = "afc-pop-title";
+    title.textContent = it.title || "";
+    head.appendChild(title);
+    const x = document.createElement("button");
+    x.className = "afc-pop-x";
+    x.textContent = "✕";
+    x.title = "關閉";
+    x.setAttribute("aria-label", "關閉");
+    x.addEventListener("click", () => this._closePopup());
+    head.appendChild(x);
+    dlg.appendChild(head);
+
+    const meta = document.createElement("div");
+    meta.className = "afc-pop-meta";
+    const badges = [
+      it.time || "",
+      it.source || "AI",
+      CAT_LABEL[it.category] || it.category || "",
+      SEV_LABEL[it.severity] || it.severity || "",
+    ];
+    if (it.status === "snoozed" && it.snoozed_until) {
+      badges.push("延後至 " + String(it.snoozed_until).slice(5, 16).replace("T", " "));
+    }
+    badges.filter(Boolean).forEach((b) => {
+      const s = document.createElement("span");
+      s.className = "afc-badge";
+      s.textContent = b;
+      meta.appendChild(s);
+    });
+    dlg.appendChild(meta);
+
+    const bits = [];
+    if (it.dedupe_key) bits.push("dedupe_key：" + it.dedupe_key);
+    if (it.expires_at) {
+      bits.push("過期：" + String(it.expires_at).slice(0, 16).replace("T", " "));
+    }
+    if ((it.update_count || 1) > 1) bits.push("已更新 " + it.update_count + " 次");
+    if (bits.length) {
+      const dd = document.createElement("div");
+      dd.className = "afc-pop-dedupe";
+      dd.textContent = bits.join(" ・ ");
+      dlg.appendChild(dd);
+    }
+
+    dlg.appendChild(this._itemContent(it, { full: true, scope: "pop" }));
+    mask.appendChild(dlg);
+    return mask;
+  }
+
   _moreInfo(entityId) {
     const host = document.querySelector("home-assistant");
     if (host) host.dispatchEvent(new CustomEvent("hass-more-info", {
@@ -141,6 +294,20 @@ class UninusAiFeedCard extends HTMLElement {
   _render() {
     if (!this._config || !this._hass) return;
     const root = this.shadowRoot;
+    // v0.2.0: 重渲染期間保存焦點（textarea data-fkey＋caret），重建後還原
+    const active = root.activeElement;
+    let savedFkey = null;
+    let savedStart = null;
+    let savedEnd = null;
+    if (active && active.dataset && active.dataset.fkey) {
+      savedFkey = active.dataset.fkey;
+      try {
+        savedStart = active.selectionStart;
+        savedEnd = active.selectionEnd;
+      } catch (e) {
+        /* non-text control */
+      }
+    }
     const items = this._items.filter((i) => ["active", "snoozed"].includes(i.status));
     const acked = this._items.filter((i) => i.status === "acknowledged");
     const crit = items.filter((i) => i.severity === "critical");
@@ -272,7 +439,8 @@ class UninusAiFeedCard extends HTMLElement {
         (it.status === "snoozed" ? " ・ 延後中" : "");
       const t3 = document.createElement("div");
       t3.className = "afc-item-excerpt";
-      t3.textContent = (it.body_md || "").slice(0, 90);
+      // v0.2.0: 摘要去 Markdown 標記（純文字），完整渲染在展開區／POPUP
+      t3.textContent = this._mdPlain(it.body_md || "").slice(0, 90);
       txt.appendChild(t1); txt.appendChild(t2); txt.appendChild(t3);
       main.appendChild(txt);
       main.addEventListener("click", () => {
@@ -335,17 +503,52 @@ class UninusAiFeedCard extends HTMLElement {
     // footer
     const foot = document.createElement("div");
     foot.className = "afc-foot";
-    foot.textContent = `${items.length} 則未結 ・ 資料來自 uninus_ai_feed`;
+    foot.textContent =
+      `${items.length} 則未結 ・ 資料來自 uninus_ai_feed ・ v${CARD_VERSION}`;
     body.appendChild(foot);
+
+    // v0.2.0: POPUP 完整視圖（掛在 shadow root 最上層；項目消失自動關閉）
+    if (this._popup) {
+      const pit = this._items.find((i) => i.id === this._popup && i.type !== "request");
+      if (pit) {
+        root.appendChild(this._buildPopup(pit));
+      } else {
+        this._popup = null;
+        this._unbindEsc();
+      }
+    }
+
+    // v0.2.0: 還原焦點與 caret（背景輪詢／事件重渲染不打斷輸入）
+    if (savedFkey) {
+      const el = root.querySelector(`[data-fkey="${savedFkey}"]`);
+      if (el) {
+        try {
+          el.focus();
+          if (savedStart != null) el.setSelectionRange(savedStart, savedEnd);
+        } catch (e) {
+          /* element no longer focusable */
+        }
+      }
+    }
   }
 
   _itemDetail(it) {
+    return this._itemContent(it, { scope: "inline" });
+  }
+
+  // v0.2.0: 統一內容 builder——inline 展開與 POPUP 完整視圖共用同一份
+  // 內文／動作／回覆邏輯（mockup card-v0.2.html §POPUP：全文＋相關設備
+  // ＋全部按鈕＋動作歷史）。full=true 時歷史採完整清單而非緊湊摘要。
+  _itemContent(it, opts) {
+    const o = opts || {};
+    const full = !!o.full;
+    const scope = o.scope || "inline";
     const wrap = document.createElement("div");
     wrap.className = "afc-detail";
 
     const bodyEl = document.createElement("div");
     bodyEl.className = "afc-body";
-    bodyEl.textContent = it.body_md || "";
+    this._renderBody(bodyEl, it.body_md);
     wrap.appendChild(bodyEl);
 
     if ((it.entity_refs || []).length) {
@@ -394,6 +597,15 @@ class UninusAiFeedCard extends HTMLElement {
         row.appendChild(b);
       }
     });
+    // ⤢ 完整視圖（僅 inline；POPUP 本身即完整視圖）
+    if (scope !== "pop") {
+      const fb = document.createElement("button");
+      fb.className = "afc-mini";
+      fb.textContent = "⤢ 完整視圖";
+      fb.title = "開啟完整視圖（全文、相關設備、全部動作、完整歷史）";
+      fb.addEventListener("click", () => this._openPopup(it.id));
+      row.appendChild(fb);
+    }
     const sn = document.createElement("button");
     sn.className = "afc-btn";
     sn.textContent = "延後";
@@ -458,7 +670,7 @@ class UninusAiFeedCard extends HTMLElement {
     }
 
     // 回覆 AI（客制指示）
-    wrap.appendChild(this._replyBlock(it));
+    wrap.appendChild(this._replyBlock(it, scope));
 
     // 帶入 AI 對話
     const chatRow = document.createElement("div");
@@ -480,17 +692,37 @@ class UninusAiFeedCard extends HTMLElement {
     chatRow.appendChild(chat);
     wrap.appendChild(chatRow);
 
-    // history
-    if ((it.history || []).length) {
+    // history：POPUP 完整清單；inline 緊湊摘要（最近 6 筆）
+    const hist = it.history || [];
+    if (full) {
+      if (hist.length) {
+        const sec = document.createElement("div");
+        sec.className = "afc-hist-full";
+        const hd = document.createElement("div");
+        hd.className = "afc-hist-h";
+        hd.textContent = `動作歷史（${hist.length}）`;
+        sec.appendChild(hd);
+        const ul = document.createElement("ul");
+        ul.className = "afc-hist-list";
+        hist.forEach((x) => {
+          const li = document.createElement("li");
+          li.textContent =
+            `${x.time || ""}${x.actor ? " ・ " + x.actor : ""} ・ ${x.text || ""}`;
+          ul.appendChild(li);
+        });
+        sec.appendChild(ul);
+        wrap.appendChild(sec);
+      }
+    } else if (hist.length) {
       const h = document.createElement("div");
       h.className = "afc-hist";
-      h.textContent = "動作歷史：" + it.history.slice(-6).map((x) => `${x.time} ${x.text}`).join("；");
+      h.textContent = "動作歷史：" + hist.slice(-6).map((x) => `${x.time} ${x.text}`).join("；");
       wrap.appendChild(h);
     }
     return wrap;
   }
 
-  _replyBlock(it) {
+  _replyBlock(it, scope) {
     const wrap = document.createElement("div");
     wrap.className = "afc-reply";
     const lbl = document.createElement("div");
@@ -500,6 +732,8 @@ class UninusAiFeedCard extends HTMLElement {
     const ta = document.createElement("textarea");
     ta.className = "afc-ta";
     ta.placeholder = "輸入你的指示，例如：幫我把 Z2 灌溉 20 分鐘，兩小時後覆測";
+    // v0.2.0: 重渲染期間的焦點保存鍵（inline 與 popup 各自獨立）
+    ta.dataset.fkey = `reply-${scope || "inline"}-${it.id}`;
     ta.value = this._drafts && this._drafts.get(it.id) ? this._drafts.get(it.id) : "";
     ta.addEventListener("input", () => {
       this._drafts = this._drafts || new Map();
@@ -627,7 +861,28 @@ class UninusAiFeedCard extends HTMLElement {
 .afc-toast{position:absolute;left:50%;transform:translateX(-50%);bottom:12px;background:#1c2430;color:#fff;
   padding:8px 14px;border-radius:9px;font-size:12px;box-shadow:0 6px 18px rgba(0,0,0,.3);max-width:90%;
   transition:opacity .35s;z-index:10}
-.afc-toast.out{opacity:0}`;
+.afc-toast.out{opacity:0}
+/* v0.2.0: POPUP 完整視圖（mockup card-v0.2.html §POPUP） */
+.afc-pop-mask{position:fixed;inset:0;background:rgba(10,12,16,.55);z-index:9999;
+  display:flex;align-items:center;justify-content:center;padding:16px}
+.afc-pop{width:min(640px,100%);max-height:86vh;overflow-y:auto;background:var(--card-background-color,#fff);
+  color:var(--primary-text-color,#1c2430);border-radius:14px;box-shadow:0 18px 50px rgba(0,0,0,.35);
+  padding:16px 18px;position:relative;font:13px/1.55 system-ui,-apple-system,"Segoe UI","Noto Sans TC",sans-serif}
+.afc-pop-head{display:flex;align-items:flex-start;gap:9px;padding-right:28px}
+.afc-pop-head .afc-dot{width:9px;height:9px;border-radius:50%;margin-top:5px;flex:none}
+.afc-pop-title{flex:1 1 auto;min-width:0;font-size:15px;font-weight:700;line-height:1.35}
+.afc-pop-x{position:absolute;top:10px;right:12px;cursor:pointer;font-size:15px;opacity:.6;
+  background:none;border:none;color:inherit;padding:4px}
+.afc-pop-x:hover{opacity:1}
+.afc-pop-meta{display:flex;flex-wrap:wrap;gap:5px;margin-top:8px}
+.afc-badge{font-size:10.5px;padding:2px 8px;border-radius:999px;border:1px solid var(--card-br);opacity:.85}
+.afc-pop-dedupe{font-size:11px;opacity:.7;margin-top:8px;font-family:ui-monospace,Consolas,monospace;word-break:break-all}
+.afc-pop .afc-detail{border-top:none;padding:0;margin-top:6px}
+.afc-hist-full{margin-top:10px;border-top:1px dashed var(--card-br);padding-top:8px}
+.afc-hist-h{font-size:11px;font-weight:700;opacity:.75;margin-bottom:4px}
+.afc-hist-list{margin:0;padding-left:1.4em;font-size:11.5px;opacity:.85}
+.afc-hist-list li{margin:3px 0}`;
+    if (this._md && this._md.css) st.textContent += "\n" + this._md.css;
     this.shadowRoot.appendChild(st);
   }
 }

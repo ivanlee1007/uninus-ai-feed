@@ -6,3 +6,9 @@ venv/
 .pytest_cache/
 *.egg-info/
 .DS_Store
+*.conv
+*.rt
+rt_diff.txt
+rt_out.js
+md_conv.js
+md_orig.bak

@@ -33,7 +33,43 @@
     dialog: null,            // {id, detail}
     toasts: [],              // [{id, detail, el, timer}]
     styleInjected: false,
+    md: null,                // v0.2.0: shared Markdown module (null = plain text)
   };
+
+  // ---------- v0.2.0: Markdown 安全渲染模組（dynamic import；失敗則純文字） ----------
+  async function loadMarkdown(mdUrl) {
+    if (!mdUrl || S.md) return;
+    try {
+      await import(mdUrl);
+      S.md = self.UninusAiFeedMarkdown || null;
+    } catch (e) {
+      console.warn("[uaf] markdown module failed to load; plain text", e);
+      S.md = null;
+    }
+  }
+  function renderBody(el, text) {
+    const t = text || "";
+    if (S.md && t) {
+      try {
+        S.md.renderMarkdown(el, t);
+        return;
+      } catch (e) {
+        /* fall through to plain text */
+      }
+    }
+    el.textContent = t;
+  }
+  function mdPlain(text) {
+    const t = text || "";
+    if (S.md) {
+      try {
+        return S.md.markdownToPlain(t);
+      } catch (e) {
+        /* fall through */
+      }
+    }
+    return t;
+  }
 
   // ---------- tiny DOM helpers (textContent everywhere = XSS-safe) ----------
   function el(tag, cls, text) {
@@ -138,7 +174,7 @@
 }`;
     const st = el("style");
     st.id = "uaf-style";
-    st.textContent = css;
+    st.textContent = css + (S.md && S.md.css ? "\n" + S.md.css : "");
     document.head.appendChild(st);
   }
 
@@ -175,7 +211,9 @@
     dlg.appendChild(el("div", "uaf-meta",
       `${item.time || ""} ・ 來源 ${srcName} ・ 分類 ${item.category || ""}` +
       (item.dedupe_key ? ` ・ ${item.dedupe_key}` : "")));
-    const body = el("div", "uaf-body", detail.body_md || "");
+    const body = document.createElement("div");
+    body.className = "uaf-body";
+    renderBody(body, detail.body_md);
     dlg.appendChild(body);
 
     if ((item.entity_refs || []).length) {
@@ -322,7 +360,7 @@
     const t = el("div", "uaf-toast " + item.severity);
     t.appendChild(el("span", "uaf-sev " + item.severity, sevLabel(item.severity)));
     t.appendChild(el("div", "uaf-t", item.title || ""));
-    t.appendChild(el("div", "uaf-meta", `${item.time || ""} ・ ${detail && detail.body_md ? String(detail.body_md).slice(0, 60) : ""}`));
+    t.appendChild(el("div", "uaf-meta", `${item.time || ""} ・ ${detail && detail.body_md ? mdPlain(detail.body_md).slice(0, 60) : ""}`));
     const x = el("button", "uaf-x", "✕");
     x.addEventListener("click", (ev) => { ev.stopPropagation(); dismissToast(entry); });
     t.appendChild(x);
@@ -443,6 +481,7 @@
     if (snap && snap.policy) S.policy = snap.policy;
     S.isAdmin = !!(snap && snap.is_admin);
     S.webappUrl = (snap && snap.hermes_webapp_url) || "";
+    await loadMarkdown(snap && snap.md_url);
   } catch (e) { console.warn("[uaf] snapshot failed (using defaults)", e); }
 
   hass.connection.subscribeEvents(onEvent, EV);

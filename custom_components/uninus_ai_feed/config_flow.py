@@ -14,7 +14,14 @@ from homeassistant.config_entries import ConfigFlow, OptionsFlow
 from homeassistant.core import callback
 from homeassistant.helpers import selector
 
-from .const import DEFAULT_ALLOWLIST, DEFAULT_SNOOZE_HOURS, DEFAULT_TTL_HOURS, DOMAIN
+from .const import (
+    DEFAULT_ALLOWLIST,
+    DEFAULT_SNOOZE_HOURS,
+    DEFAULT_TTL_HOURS,
+    DOMAIN,
+    RATE_LIMIT_PER_MIN_DEFAULT,
+    RATE_LIMIT_PER_MIN_MAX,
+)
 
 
 def _options_schema() -> vol.Schema:
@@ -66,6 +73,12 @@ def _options_schema() -> vol.Schema:
             vol.Optional("mirror_enabled", default=False): selector.BooleanSelector(),
             vol.Optional("ttl_hours", default=DEFAULT_TTL_HOURS): selector.NumberSelector(
                 selector.NumberSelectorConfig(min=1, max=720, step=1, mode=selector.NumberSelectorMode.BOX)
+            ),
+            vol.Optional("rate_limit_per_min", default=RATE_LIMIT_PER_MIN_DEFAULT): selector.NumberSelector(
+                selector.NumberSelectorConfig(
+                    min=0, max=RATE_LIMIT_PER_MIN_MAX, step=1,
+                    mode=selector.NumberSelectorMode.BOX,
+                )
             ),
             vol.Optional("snooze_default_hours", default=str(DEFAULT_SNOOZE_HOURS)): selector.SelectSelector(
                 selector.SelectSelectorConfig(
