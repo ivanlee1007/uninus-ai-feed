@@ -219,3 +219,23 @@ nginx 完整 config 之前）。使用者舊 image 早於該推送（今早正�
 **ai_feed 當前狀態**：服務已恢復（核心重啟）；選項暫指診斷 URL（`http://172.30.33.2:8080`）；
 `hermes_api_key` 與 add-on `access_password` 同值（新產生密碼、兩邊都已持久化——值不在本檔與
 chat 裡）。add-on 恢復後照§五-6 收尾。
+
+## 八、.224 測試環境（2027-01-01 凌晨指定）
+
+- `http://192.168.1.224:8123` — HAOS 2026.12.4、**aarch64**；登入 vault handle
+  `vault_66311f10ef8c`（admin；使用者當場建立，帳密同 .223）。
+- 使用者指定 .224 為新測試環境——AI-feed／hermes 堆疊不再與 .222 正式站互搏。
+- **現況清點**：Wolfram hermes add-on v1.3.19 已裝且**運行正常**（8443：`/health` OK、
+  `/v1/health` 回 hermes 1.1.2、root 200；options：enable_api=true、access_password 17 字元
+  使用者已設、homeassistant_token 空）；ai_feed **v0.3.2** 已裝（Marketplace repo id
+  `1518131622`、entry `01MB6M7W01GPQ8E9FDHDCFH37G` loaded）；選項已接好——
+  **送達鏈實測通過**：request_ai → queued → 約 90 秒 → processing（「已送達 agent（HTTP 200），
+  等待結果回報」）。
+- **與 .222 對照**：.224 的 add-on image 建於 12-30 倉庫推送之前（image 內 hermes 1.1.2），
+  佐證§七根因分析（重建（rebuild）吃到破壞性改動）。
+- **待補**：① LLA——使用者 Profile UI 建立 → 貼 add-on 設定頁 `homeassistant_token` → 重啟
+  add-on → 驗證 agent 回報閉環；② 儀表板：.224 只有「地圖」「UNiNUS」兩個 storage dashboard
+  （後者 view 近空），無 AI 農場診斷 view；③ LLM provider 組態未確認（90 秒處理時長暗示 agent
+  有在做事，待閉環驗證）。
+- **注意**：.224 同為 2026.12.4——§七 bugs-1（reload 後服務消失）與 bugs-2（LLA API 壞）同樣
+  適用；測試機核心重啟無正式站顧忌。
