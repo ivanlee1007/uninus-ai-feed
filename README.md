@@ -2,6 +2,8 @@
 
 Home Assistant 自訂整合：讓 AI agent（[hermes-ha-addon](https://github.com/WolframRavenwolf/hermes-ha-addon)＋本地端 LLM）隨時把農場診斷與訊息寫入 HA，並經三層觸達使用者——**Lovelace 卡片**（管理面）、**瀏覽器級全域彈層**（任何頁面）、**鈴鐺**（跨重整）。支援已知悉/延後/還原/清除、AI 提議的設備控制（窄白名單＋確認框＋管理員＋按壓重驗證）、**回覆 AI（客制指示）**與**帶入 AI 對話**（多輪長對話 session）。
 
+**v0.3.1**（選項回帶修復）：選項流程改用 `add_suggested_values_to_schema` 把 `config_entry.options` 的已存值回帶進表單——修復重開選項只顯示預設值的問題（使用者感知為「設定不會記得」）；選項本身其實一直有存、也由整合套用。新增回帶測試；69 式通過。
+
 **v0.3.0**（P2 驗證收尾＋請求生命週期補完）：post_message 新增 `request_id`——agent 回報結果時帶入
 請求 id，系統自動把對應請求結案為 done 並連結結果訊息（修復 done 終態此前無任何程式碼路徑、請求永久
 卡在 processing 的問題）；.223 實機 §13 驗證收尾（速率限制、鏡像橋、端點送達、start_chat 工作階段
@@ -30,7 +32,7 @@ Home Assistant 自訂整合：讓 AI agent（[hermes-ha-addon](https://github.co
 註冊進 Lovelace resource（僅 storage mode；YAML mode 會跳過並記警告，改用下方手動方式）。
 收斂採「收養＋去重＋就地升級」語意：升級後舊 `?v=` 自動更新、不產生重複項目、外機路徑永不觸碰。
 
-YAML mode 或自動註冊不可用時手動加入（設定 → 儀表板 → 資源，或 `configuration.yaml`）：
+YAML mode 或自動註冊不可用時手動加入（設定 → 儀錶板 → 資源，或 `configuration.yaml`）：
 
 ```yaml
 lovelace:
@@ -39,7 +41,7 @@ lovelace:
       type: module
 ```
 
-然後在儀表板加卡片：
+然後在儀錶板加卡片：
 
 ```yaml
 type: custom:uninus-ai-feed-card
