@@ -99,6 +99,28 @@ sections 格式、`custom:uninus-ai-feed-card` full-width）；存檔前快照�
 - **後續功課（待使用者決定）**：120s 送達逾時對冷啟動太緊——可考慮加大逾時、逾期重試、
   或把「逾時」改標 processing＋延後結案（add-on 收單後用戶端逾時不影響 server 繼續處理）。
 
+**add-on 生態調研與「不回報」修復路徑（2026-12-31，GitHub 搜尋）**：
+- 結論：**不必換 add-on**——現行 Wolfram「Hermes Agent」（`WolframRavenwolf/hermes-ha-addon`，
+  115★、活躍）已是最適候選。「agent 收單不回報」的根因很可能是 **agent 沒有 HA 工具**：
+  add-on 選項有 `hass_url`／`homeassistant_token`（run.sh 映射為 `HASS_URL`／`HASS_TOKEN`
+  注入 agent 進程），而 Hermes 官方 `homeassistant` 外掛（NousResearch/hermes-official-plugins）
+  提供四支工具：`ha_list_entities`／`ha_get_state`／`ha_list_services`／**`ha_call_service`**
+  （可呼叫任何服務，含 post_message）；**HASS_TOKEN 一設、toolset 自動啟用**，外掛會延遲自動安裝
+  （或終端機手動 `hermes plugins install homeassistant`）。
+- 修復路徑（秘密操作須使用者）：① .222 建專屬 LLA（Profile → Long-Lived Access Tokens，
+  命名「Hermes Agent」——符合設計約束「專用、可撤銷 token」）；② add-on 選項填
+  `homeassistant_token`（`hass_url` 建議明示 `http://192.168.1.222:8123`）；③ 重啟 add-on
+  （agent 延遲安裝外掛）；④ 複驗 request_ai → agent 經 ha_call_service 回報結案閉環。
+- 其他候選（評估）：`nuttaruj/hermes-homeassistant`（v1.6.8，MCP 路徑
+  `auto_configure_mcp` → `/api/mcp`，agent 有 HA 工具但**無推送 API**——換了會斷
+  request_ai／start_chat 送達，需改拉取模式＋新增 `list_requests` 服務）；
+  `FaserF/ha-hermes-agent`（HA 整合接既有 Hermes 實例：監控／jobs／PWA，非 agent 執行器，可互補）；
+  `alexandrevilain/ha-hermes-addon`（4★，官方 dashboard＋Telegram）；`Geky25/ha-hermes-addon`
+  （0★，包官方 Docker image）；其餘小／舊（savez、sunboss）或用途不同（voice-proxy、
+  hermes-home 記憶層）。
+- 附帶：HASS_TOKEN 設定後，HA 同時成為 agent 的訊息平臺之一（WebSocket 狀態訂閱、notify
+  路由）——與 feed 有協同效果但無直接依賴。
+
 ## 四、.222 環境狀態（測試環境，由 .223 遷來）
 
 - **.222**＝`192.168.1.222`（home.uninus.com.tw:8123）、HAOS 2026.12.4。**仍是正式站**
@@ -114,9 +136,10 @@ sections 格式、`custom:uninus-ai-feed-card` full-width）；存檔前快照�
 
 1. ~~使用者填 `hermes_api_key`~~ **已填**——送達複驗確認 key 有效（HTTP 200 送達成功）。
 2. ~~複驗送達~~ **送達鏈路通過**（request→processing）；**結案鏈實測通過**（processing→done，
-   v0.3.0 request_id 鏈首次 live 驗證）。**殘留（add-on 側，待使用者查）**：add-on agent
-   未自動回報（~7 分鐘、兩筆請求，feed 無 post_message）——請查 add-on webapp／日誌，
-   確認 agent 對任務回了什麼、是否已設定 HA 工具／權限。
+   v0.3.0 request_id 鏈首次 live 驗證）。**殘留已有修復路徑（見§三調研）**：agent 收單不回報
+   的根因很可能是 agent 沒有 HA 工具——使用者建專屬 LLA 填入 add-on 選項
+   `homeassistant_token` → 重啟 add-on（官方 homeassistant 外掛延遲自動安裝）→
+   複驗 request_ai 完整閉環（agent 經 ha_call_service 回報→done）。
 3. **（待決定）送達逾時策略**：120s 對 add-on 冷啟動太緊（首次 TimeoutError→failed）——
    選項：加大逾時、逾時重試、或逾時改標 processing＋延後結案（server 端繼續處理不受影響）。
 4.（選做）.223 除役清理。
