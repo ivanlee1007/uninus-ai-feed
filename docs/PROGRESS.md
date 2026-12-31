@@ -11,7 +11,7 @@
 | 最新版本 | **v0.3.2**（commit `77c2b4d`、tag `v0.3.2`；CI 三 workflow 全綠） |
 | 測試 | **74 passed**（測試 venv：HA 2025.12.0） |
 | .222 已裝 | **v0.3.2 已部署並驗證運行中**（Marketplace 倉庫 id `1518131622`；md_url／resource 皆 `?v=0.3.2`、entry `loaded`、卡片頁腳 v0.3.2） |
-| .222 E2E | **全數通過**（見§三）；僅剩 `hermes_api_key` 待使用者填入 |
+| .222 E2E | **全數通過**（見§三）；送達複驗：key 已填、HTTP 200 送達成功、結案鏈實測通過；**殘留：add-on agent 未自動回報**（見§三末） |
 
 ## 二、v0.3.2：REST 回傳值暴露（2026-12-31 深夜）
 
@@ -82,6 +82,23 @@ sections 格式、`custom:uninus-ai-feed-card` full-width）；存檔前快照�
 **環境觀察**：通知面板出現「Login attempt failed from 192.168.1.254」且持續新增——LAN 內
 某設備（.254）以無效憑證反覆嘗試登入 .222，與本整合無關，建議使用者留意。
 
+**送達複驗（key 填入後，2026-12-31 深夜）**：
+- **key 有效**：不再出現「Invalid API key」。
+- **第一次請求**：`TimeoutError`（120s 送達逾時）→ failed。診斷：add-on agent runtime
+  **冷啟動**初始化超過 120s（其後第二次請求僅 ~12s 即回 HTTP 200）。
+- **重試請求**：HTTP 200 → `processing`（「已送達 agent」）——**送達鏈路驗證通過**。
+- **但 add-on agent 未自動回報**：~7 分鐘、兩筆請求，feed 無任何 post_message。
+  排查：add-on 健康（`/health` OK、`/v1/health` `{"status":"ok","platform":"hermes-agent"}`、
+  執行中 CPU 2.4%／RAM 16.6%）；LLM 後端 `.220:8000` 正常且快（小 completion 0.23s）；
+  面板「日誌」「設定」分頁在自動化 session 渲染空白（supervisor 資料路徑問題），無法直接讀
+  add-on 日誌。**待使用者查 add-on 側**：webapp（`https://192.168.1.222:8443/webapp/`，
+  需 password）或 add-on 日誌——確認 agent 對任務回了什麼、是否有 HA 工具權限／設定。
+- **結案鏈實測通過**（v0.3.0 request_id 鏈首次 live 驗證）：手動扮演 agent 以
+  post_message 帶 request_id 回報 → 請求 processing→`done`、history 完整、result_item_id 連結。
+  驗證後測試訊息已 clear；失敗請求保留為稽核軌跡。
+- **後續功課（待使用者決定）**：120s 送達逾時對冷啟動太緊——可考慮加大逾時、逾期重試、
+  或把「逾時」改標 processing＋延後結案（add-on 收單後用戶端逾時不影響 server 繼續處理）。
+
 ## 四、.222 環境狀態（測試環境，由 .223 遷來）
 
 - **.222**＝`192.168.1.222`（home.uninus.com.tw:8123）、HAOS 2026.12.4。**仍是正式站**
@@ -95,12 +112,14 @@ sections 格式、`custom:uninus-ai-feed-card` full-width）；存檔前快照�
 
 ## 五、下一步（TODO）
 
-1. **使用者填 `hermes_api_key`**：設定 → 裝置與服務 → UNiNUS AI Feed → 系統選項 →
-   `hermes_api_key`（hermes add-on 的 access password）。填完後 request_ai／帶入 AI 對話即走完整送達路徑。
-2. **（填 key 後）複驗送達**：卡片「⚡ 請 AI 立即診斷」或 request_ai → 請求應轉 processing、
-   agent 回報後結案 done（v0.3.0 request_id 結案鏈）。agent 程式化呼叫端現在也可用
-   REST `?return_response=true` 直接取 `item_id`／`request_id`（v0.3.2）。
-3.（選做）.223 除役清理。
+1. ~~使用者填 `hermes_api_key`~~ **已填**——送達複驗確認 key 有效（HTTP 200 送達成功）。
+2. ~~複驗送達~~ **送達鏈路通過**（request→processing）；**結案鏈實測通過**（processing→done，
+   v0.3.0 request_id 鏈首次 live 驗證）。**殘留（add-on 側，待使用者查）**：add-on agent
+   未自動回報（~7 分鐘、兩筆請求，feed 無 post_message）——請查 add-on webapp／日誌，
+   確認 agent 對任務回了什麼、是否已設定 HA 工具／權限。
+3. **（待決定）送達逾時策略**：120s 對 add-on 冷啟動太緊（首次 TimeoutError→failed）——
+   選項：加大逾時、逾時重試、或逾時改標 processing＋延後結案（server 端繼續處理不受影響）。
+4.（選做）.223 除役清理。
 
 ## 六、關鍵約束與慣例
 
