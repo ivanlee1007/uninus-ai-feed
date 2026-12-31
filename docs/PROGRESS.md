@@ -12,6 +12,7 @@
 | 測試 | **74 passed**（測試 venv：HA 2025.12.0） |
 | .222 已裝 | **v0.3.2 已部署並驗證運行中**（Marketplace 倉庫 id `1518131622`；md_url／resource 皆 `?v=0.3.2`、entry `loaded`、卡片頁腳 v0.3.2） |
 | .222 E2E | **全數通過**（見§三）；送達複驗：key 已填、HTTP 200 送達成功、結案鏈實測通過；**殘留：add-on agent 未自動回報**（見§三末） |
+| .222 add-on | **v1.3.19 已重裝；容器執行中但內部服務全死**（8080／8443 拒絕連線、監聽 70+ 分鐘無起色）；根因分析與三個替代方案見§七；**待使用者決定** |
 
 ## 二、v0.3.2：REST 回傳值暴露（2026-12-31 深夜）
 
@@ -136,13 +137,18 @@ sections 格式、`custom:uninus-ai-feed-card` full-width）；存檔前快照�
 
 1. ~~使用者填 `hermes_api_key`~~ **已填**——送達複驗確認 key 有效（HTTP 200 送達成功）。
 2. ~~複驗送達~~ **送達鏈路通過**（request→processing）；**結案鏈實測通過**（processing→done，
-   v0.3.0 request_id 鏈首次 live 驗證）。**殘留已有修復路徑（見§三調研）**：agent 收單不回報
-   的根因很可能是 agent 沒有 HA 工具——使用者建專屬 LLA 填入 add-on 選項
-   `homeassistant_token` → 重啟 add-on（官方 homeassistant 外掛延遲自動安裝）→
-   複驗 request_ai 完整閉環（agent 經 ha_call_service 回報→done）。
+   v0.3.0 request_id 鏈首次 live 驗證）。**殘留阻塞在 add-on 本身**：agent 收單不回報的修復路徑
+   （LLA 填入 `homeassistant_token`）已被§七的「容器服務全死」卡住——add-on 修復前無法定案。
 3. **（待決定）送達逾時策略**：120s 對 add-on 冷啟動太緊（首次 TimeoutError→failed）——
    選項：加大逾時、逾時重試、或逾時改標 processing＋延後結案（server 端繼續處理不受影響）。
-4.（選做）.223 除役清理。
+4. **（§七待定）add-on 修復路線**：A 使用者貼日誌→精準修復；B 重啟主機；C 換 nuttaruj add-on
+   （換 C 需先開發 ai_feed 拉取模式：list_requests 服務＋agent 輪詢＋start_chat 重設計）。
+5. **（v0.3.3 課題）reload bug**：options flow 觸發 entry reload 後六支服務消失（§七 bugs-1）——
+   防禦性重註冊＋static paths 容錯＋受控重現根因。
+6. **add-on 恢復後**：ai_feed 選項從診斷 URL（`http://172.30.33.2:8080`）改回
+   `https://192.168.1.222:8443`（注意 reload bug：改選項後需核心重啟恢復服務）；確認
+   `hermes_api_key` 與 add-on `access_password` 一致（兩邊目前同值、已持久化在各自選項裡）。
+7.（選做）.223 除役清理。
 
 ## 六、關鍵約束與慣例
 
@@ -158,3 +164,58 @@ sections 格式、`custom:uninus-ai-feed-card` full-width）；存檔前快照�
   Marketplace 更新經頁內 WS `marketplace/repository/refresh` → `install`（ack null＝正常、輪詢
   `installed_version` 確認）；REST 探測經頁內 `hass.callApi('post', 'services/…?return_response=true', …)`
   （回傳包在 `service_response` envelope）。
+
+## 七、.222 Wolfram add-on「無法使用」修復記錄（2026-12-31 深夜，進行中—待使用者決定）
+
+**初始發現**：「無法使用」的第一層根因是 add-on **已被解除安裝**（8443 埠無服務＋supervisor
+顯示 installed:false）——不是設定問題。
+
+**修復動作**（全部經 supervisor/api WS 通道——直接 REST `/api/hassio/*` 回 401；範式：
+`hass.callWS({type:'supervisor/api', endpoint, method, timeout})`）：
+- 重裝 v1.3.19。`build:true` 的 add-on：install POST 是長時同步任務——用 fire-and-forget＋
+  localStorage 持久化＋**supervisor 端在客戶端斷線後會繼續處理**（頁面死了安裝照樣完成）；
+  空訊息 `unknown_error`＝客戶端 timeout 中斷等待（`send_command` 對 TimeoutError 拋裸
+  HassioAPIError），不是 supervisor 拒絕。
+- 選項已設：`enable_api=true`、`access_password=<新產生 35 字元>`、`hass_url=http://192.168.1.222:8123`；
+  `homeassistant_token` 空（LLA 建立 API 壞了，見 bugs-2）。選項 POST 的 body 需 `{options:{...}}`
+  包裹（平鋪 body 回 extra keys not allowed）。
+- supervisor 重啟（`POST /supervisor/restart`）清作業佇列；stop→uninstall→install→start 完整
+  循環重建容器（uninstall 在容器存在時才成功——先前對「幽靈狀態」的 uninstall 回 unknown_error）。
+
+**當前阻塞**：容器 state=started（docker 作業正常、`docker_interface_stop` 事件可見）、有 IP
+（172.30.33.2），但**內部服務全死**——8080／8443 從 LAN 與核心容器（同 docker 網段直連）皆
+拒絕連線，8 次輪詢（00:17–00:32）＋更長前置監聽共 70+ 分鐘無起色。Ingress 路徑回 401
+（HA 層 token 過期，無法判容器端）。
+
+**根因分析（高信心、待日誌確認）**：run.sh 最初只綁 ingress 埠（49169、loading page），
+8080／8443 要等漫長 setup（git clone hermes-agent＋uv venv＋`pip install -e ".[all,dev]"`）
+完成、寫入完整 nginx config 後才綁。倉庫 2026-12-30T22:02Z（臺北 12-31 清晨 6 點）merge
+PR #82＋2 個 fix——改原始碼更新邏輯（restore 失敗→`exit 0`、stash 校驗失敗→`exit 1`，都在
+nginx 完整 config 之前）。使用者舊 image 早於該推送（今早正常運行）；重裝的新 image 吃到
+改動→setup 中段死亡→容器活、服務死。add-on 日誌在 agent session 讀不到（supervisor `/logs`
+端點回 unknown_error、面板分頁渲染空白、舊 `/hassio/*` 面板 404、Samba guest 不可達）。
+上游 issue #81／#83／#85 佐證 gateway／s6 機制近期脆弱。
+
+**順帶發現的 bugs**：
+1. **ai_feed reload bug**：options flow `create_entry` 觸發 entry reload 後，六支服務消失
+   （WS 指令存活——unload 永不註銷 WS；狀態仍顯示 loaded）。兩次重現（第一次 reload 後服務
+   存活、第二次死亡——非決定性）。`homeassistant.reload_config_entry` 服務也救不回。
+   搶救路徑：核心重啟（fresh startup 註冊正常）。根因未明（核心日誌讀不到）；v0.3.3 計畫：
+   `_register_services` 防禦性重註冊＋static paths 容錯＋受控重現。
+2. **LLA 建立 API 壞**：WS `auth/long_lived_access_token`（client_name 必填、lifespan 必填 int）
+   在 2026.12.4 一律伺服器端 unknown_error（schema 通過、handler 拋例外；多組 payload 皆然）。
+   替代：Profile UI 建立（使用者瀏覽器）或上游修復。
+3. **options flow REST 提交 body 是裸欄位**（不是 `{user_input:...}` 包裹——view 把整個 body
+   傳給 `async_configure`；包裹會 400 空 body）。
+
+**待使用者決定**（已請求）：
+- **A**. 使用者開 `http://192.168.1.222:8123/config/app/0a6523c6_hermes_agent/logs` 貼日誌尾部
+  （`[run]`／FATAL／Warning 行）→精準定位 run.sh 死點。
+- **B**. 重啟主機（`POST /supervisor/reboot` 可觸發；全站停 3–5 分鐘含灌溉；中等信心——若為
+  12-30 程式碼＋殘留狀態則無效）。
+- **C**. 換 nuttaruj add-on（`19006e5f` 倉庫已註冊；預建 image 無執行期漫長安裝、watchdog、
+  MCP 接 HA 工具）；代價：ai_feed 改拉取模式開發（§五-4）。
+
+**ai_feed 當前狀態**：服務已恢復（核心重啟）；選項暫指診斷 URL（`http://172.30.33.2:8080`）；
+`hermes_api_key` 與 add-on `access_password` 同值（新產生密碼、兩邊都已持久化——值不在本檔與
+chat 裡）。add-on 恢復後照§五-6 收尾。
