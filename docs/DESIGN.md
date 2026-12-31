@@ -319,9 +319,11 @@ update_count+1、重設 expires_at）而不是新增訊息；前端以 id+update
 - ~~請求 done 終態無程式碼路徑~~ v0.3.0 已修：post_message `request_id` 結案（§4.2）。此前卡片 UI
   與 REQUEST_STATUSES 已定義 done、送達提示詞也含 request_id，但後端從未接通——請求會永久停在
   processing（agent 未回報或無 agent 時尤然）。
-- 服務回傳值未經 REST 暴露：feed 服務 handler 回傳 dict 但未宣告 response support，REST
-  `?return_response` 回 400「Service does not support responses」；卡片經 WS 指令取回傳值，
-  產品路徑不受影響（後續功課：宣告 response support 供程式化呼叫者取 item_id）。
+- ~~服務回傳值未經 REST 暴露~~ v0.3.2 已修：六支服務註冊時宣告
+  `supports_response=SupportsResponse.OPTIONAL`，REST `?return_response=true`（blocking）
+  即回傳 handler 的 dict（post_message 的 `item_id`／`created`／`closed_request_id`、
+  request_ai 的 `request_id` 等）；未要求回傳的呼叫（automation／卡片／WS）行為不變
+  （選 OPTIONAL 而非 ONLY，避免強制既有 fire-and-forget 呼叫端）。
 - Webapp deep link 機制（2026-12-31 查明）：hermes-agent webapp 採一次性 launch ticket——
   `launch_link(origin, ticket, query)` → `{origin}/webapp/launch#ticket=…&query=…`
   （hermes_cli/web_routers/webapp.py）；ticket 須由 server 端簽發（30–60s TTL、一次性），

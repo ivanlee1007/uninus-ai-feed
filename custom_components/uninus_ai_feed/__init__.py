@@ -22,7 +22,12 @@ import voluptuous as vol
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
-from homeassistant.core import CoreState, HomeAssistant, ServiceCall
+from homeassistant.core import (
+    CoreState,
+    HomeAssistant,
+    ServiceCall,
+    SupportsResponse,
+)
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.util import dt as dt_util
 
@@ -357,12 +362,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     _async_schedule_resource_registration(hass)
 
     # --- services (single write path; agent + automation + manual all use these) ---
-    hass.services.async_register(DOMAIN, SVC_POST_MESSAGE, _make_post(hass), schema=SVC_POST_SCHEMA)
-    hass.services.async_register(DOMAIN, SVC_ACKNOWLEDGE, _make_ack(hass), schema=SVC_ACK_SCHEMA)
-    hass.services.async_register(DOMAIN, SVC_SNOOZE, _make_snooze(hass), schema=SVC_SNOOZE_SCHEMA)
-    hass.services.async_register(DOMAIN, SVC_RESTORE, _make_restore(hass), schema=SVC_RESTORE_SCHEMA)
-    hass.services.async_register(DOMAIN, SVC_CLEAR, _make_clear(hass), schema=SVC_CLEAR_SCHEMA)
-    hass.services.async_register(DOMAIN, SVC_REQUEST_AI, _make_request(hass), schema=SVC_REQUEST_SCHEMA)
+    _register_services(hass)
 
     # --- websocket API ---
     ws_api.async_setup(hass)
@@ -641,3 +641,32 @@ def _make_request(hass: HomeAssistant):
         hass.async_create_background_task(_deliver(), f"{DOMAIN}_deliver_{req['id']}")
         return {"request_id": req["id"], "status": "queued"}
     return handle
+
+
+def _register_services(hass: HomeAssistant) -> None:
+    """註冊六支服務（單一寫入路徑；agent＋automation＋手動共用）。
+
+    v0.3.2（DESIGN.md §15 後續功課）：全部宣告
+    `supports_response=SupportsResponse.OPTIONAL`——REST
+    `?return_response=true`（需 blocking）與等效呼叫端可取得 handler 回傳的
+    dict（post_message 的 item_id／created／closed_request_id、acknowledge 的
+    acknowledged 清單、request_ai 的 request_id 等），供程式化呼叫端閉環使用。
+    選 OPTIONAL 而非 ONLY：未要求回傳的呼叫（automation／卡片／WS）維持
+    fire-and-forget 行為不變，現有呼叫端零影響。
+    """
+    specs = (
+        (SVC_POST_MESSAGE, _make_post(hass), SVC_POST_SCHEMA),
+        (SVC_ACKNOWLEDGE, _make_ack(hass), SVC_ACK_SCHEMA),
+        (SVC_SNOOZE, _make_snooze(hass), SVC_SNOOZE_SCHEMA),
+        (SVC_RESTORE, _make_restore(hass), SVC_RESTORE_SCHEMA),
+        (SVC_CLEAR, _make_clear(hass), SVC_CLEAR_SCHEMA),
+        (SVC_REQUEST_AI, _make_request(hass), SVC_REQUEST_SCHEMA),
+    )
+    for name, func, schema in specs:
+        hass.services.async_register(
+            DOMAIN,
+            name,
+            func,
+            schema=schema,
+            supports_response=SupportsResponse.OPTIONAL,
+        )
