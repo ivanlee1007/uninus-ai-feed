@@ -631,9 +631,15 @@ def _make_request(hass: HomeAssistant):
                 [{"role": "system", "content": AGENT_TASK_SYSTEM_PROMPT},
                  {"role": "user", "content": "\n\n".join(parts)}],
             )
+            # v0.3.3：agent 可能在送達呼叫同期間就已回報（post_message 先於
+            # HTTP 回應返回）——終態（done）不可被送達結果覆寫。
+            cur = store.get(req["id"])
+            already_done = cur is not None and cur.get("status") == "done"
             if ok:
-                store.set_request_status(req["id"], "processing", "已送達 agent（HTTP 200），等待結果回報")
-            else:
+                if not already_done and cur is not None and cur.get("status") == "queued":
+                    store.set_request_status(req["id"], "processing",
+                                             "已送達 agent（HTTP 200），等待結果回報")
+            elif not already_done:
                 store.set_request_status(req["id"], "failed", f"送達失敗：{text[:200]}")
             await store.async_save()
             fire_item_event(hass, "request_status", req, store)

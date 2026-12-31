@@ -2,6 +2,11 @@
 
 Home Assistant 自訂整合：讓 AI agent（[hermes-ha-addon](https://github.com/WolframRavenwolf/hermes-ha-addon)＋本地端 LLM）隨時把農場診斷與訊息寫入 HA，並經三層觸達使用者——**Lovelace 卡片**（管理面）、**瀏覽器級全域彈層**（任何頁面）、**鈴鐺**（跨重整）。支援已知悉/延後/還原/清除、AI 提議的設備控制（窄白名單＋確認框＋管理員＋按壓重驗證）、**回覆 AI（客制指示）**與**帶入 AI 對話**（多輪長對話 session）。
 
+**v0.3.3**（送達競態修復）：`_deliver` 不再覆蓋 agent 已結案的 done 終態——先前 agent 的回報
+（post_message→done）會先於 hermes_post 的同步 HTTP 回應返回，接著 `_deliver` 收到 200 後無條件
+設 processing、把 done 蓋掉（症狀：請求永久停 processing、無法結案）。現在先查終態再寫（成功、
+失敗兩邊都守）。.224 閉環實測發現；74 式通過。
+
 **v0.3.2**（REST 回傳值暴露）：六支服務註冊時宣告 `supports_response=OPTIONAL`——REST
 `?return_response=true` 現在回傳 handler 的 dict（post_message 的 `item_id`／`created`／
 `closed_request_id`、request_ai 的 `request_id` 等），程式化呼叫端（agent）可直接閉環；
