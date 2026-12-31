@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 DOMAIN = "uninus_ai_feed"
-VERSION = "0.3.0"
+VERSION = "0.3.1"
 
 # --- platforms / static assets ---
 STATIC_URL_PATH = "/uninus_ai_feed"

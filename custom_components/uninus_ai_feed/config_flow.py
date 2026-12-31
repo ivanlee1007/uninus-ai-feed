@@ -118,4 +118,9 @@ class UninusAiFeedOptionsFlow(OptionsFlow):
     async def async_step_init(self, user_input: dict[str, Any] | None = None):
         if user_input is not None:
             return self.async_create_entry(data=user_input)
-        return self.async_show_form(step_id="init", data_schema=_options_schema())
+        return self.async_show_form(
+            step_id="init",
+            data_schema=self.add_suggested_values_to_schema(
+                _options_schema(), self.config_entry.options
+            ),
+        )
