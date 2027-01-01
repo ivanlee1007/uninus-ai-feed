@@ -8,9 +8,9 @@
 | 項目 | 狀態 |
 |---|---|
 | 倉庫 | `ivanlee1007/uninus-ai-feed`、分支 `main` |
-| 最新版本 | **v0.10.2**（commit `fc6272a`、tag `v0.10.2`；確認模式細化＋兩熱修——見§十補記五） |
-| 測試 | **140 passed**（測試 venv：HA 2025.12.0／Python 3.13；venv 在 scratch、24h 閒置會清——重建須 `--no-deps`＋lru-dict 1.4.1 替代，見§十） |
-| .224 已裝 | **v0.10.2 已部署並驗證運行中**（⚠ Marketplace 安裝通道故障→改由 File editor ingress 部署，見§十；資源收斂 `?v=0.10.2`、entry `01MB8B3SNCNNVB8QNT60JKY8AZ` loaded、六服務齊全、通知／過期 E2E 實測通過） |
+| 最新版本 | **v0.11.0**（commit `78fc99b`、tag `v0.11.0`；多農場綁定選項 B config subentries——見§十補記六） |
+| 測試 | **168 passed**（測試 venv：HA 2025.12.0／Python 3.13；venv 在 scratch、24h 閒置會清——重建須 `--no-deps`＋lru-dict 1.4.1 替代，見§十） |
+| .224 已裝 | **v0.11.0 已部署並驗證運行中**（⚠ Marketplace 安裝通道故障→改由 File editor ingress 部署，見§十；資源收斂 `?v=0.11.0`、entry `01MB8B3SNCNNVB8QNT60JKY8AZ` loaded、六服務齊全、`supported_subentry_types={farm}`、多農場 E2E 實測通過） |
 | .224 add-on | Wolfram hermes v1.3.19 運行正常（8443 `/health` OK、`/v1/health` hermes 1.1.2）；**LLA 已設（`homeassistant_token` 183 字元）、agent 回報閉環實測通過**（見§九） |
 | .222 | **正式站、已凍結**（使用者指示：不要再碰；AI-feed 測試堆疊已遷 .224） |
 | .223 | 已棄用 |
@@ -543,4 +543,11 @@ system、result「超過未確認期限，自動過期」）→面板「已過�
   google_weather／google_generative_ai_conversation。前端經 config 元件的 subentry flow manager
   觸發——整合只需宣告支援類型＋實作 handler。
 
-**.224 現況**：v0.11.0 部署＋E2E 後補記。
+**.224 現況**：v0.11.0 部署並驗證（資源 ?v=0.11.0、entry loaded、六服務、
+`supported_subentry_types={farm:{supports_reconfigure:true}}`）。多農場 E2E 實測通過：經
+subentry flow API 建兩條農場 subentry（提交用 top-level 欄位、非 user_input 包裝）→
+get_farms 讀 farm_id/context/allowlist → post_message 按農場名稱標記項目 → ws_list farm
+過濾（3→2 項）→ 卡片農場 chip 列＋點擊過濾＋項目 🌾標籤（截圖＋DOM 雙驗證）→ 向後相容
+（17 筆舊項目未綁定、只在「全部」）。測試產物已清理（農場 subentry 刪除、測試 item
+cleared）。注意：`config_entries/subentries/list` WS 回應省略 data 欄位（server 端
+get_farms 讀真實資料）；REST 服務呼叫回 `[]`（不回 handler dict）。
