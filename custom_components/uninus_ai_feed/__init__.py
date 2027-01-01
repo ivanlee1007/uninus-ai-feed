@@ -334,17 +334,34 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         "request": SlidingWindowLimiter(),
     }
 
+    # --- 服務先註冊（防禦性重註冊，v0.3.5 reload bug 修復） ---
+    # async_unload_entry 會移除六支服務；entry reload（options flow）時若後續
+    # 設定步驟（如下方 static paths）拋錯，服務就會永久消失（WS 指令因 unload
+    # 永不註銷而存活、狀態仍顯示 loaded——§七 bugs-1 的現象）。先註冊服務，
+    # 確保寫入路徑在任何 reload 後都存活。
+    _register_services(hass)
+
     # --- static assets + global notify module (decision: browser-level layer) ---
     # Proven 2026.12 API: async_register_static_paths + StaticPathConfig.
+    # 容錯（v0.3.5）：entry reload 時 static path 已註冊過，aiohttp 重複加同一
+    # 條路由可能拋錯——過去這會中斷 setup_entry、使服務來不及重註冊。捕捉並
+    # 繼續：原本的註冊仍提供靜態資源，不該因它拖垮整個 entry 設定。
     from homeassistant.components.http import StaticPathConfig
 
-    await hass.http.async_register_static_paths([
-        StaticPathConfig(
-            STATIC_URL_PATH,
-            str(Path(__file__).parent / "www"),
-            cache_headers=False,
+    try:
+        await hass.http.async_register_static_paths([
+            StaticPathConfig(
+                STATIC_URL_PATH,
+                str(Path(__file__).parent / "www"),
+                cache_headers=False,
+            )
+        ])
+    except Exception:  # noqa: BLE001
+        _LOGGER.warning(
+            "static path registration failed (already registered on reload?) — "
+            "continuing; assets served from the existing registration",
+            exc_info=True,
         )
-    ])
     module_url = f"{STATIC_URL_PATH}/{NOTIFY_MODULE}?v={VERSION}"
     try:
         from homeassistant.components import frontend
@@ -360,9 +377,6 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     # uninstall, so the scheduled convergence is not blocked by it.
     hass.data.pop(_RESOURCE_REMOVED, None)
     _async_schedule_resource_registration(hass)
-
-    # --- services (single write path; agent + automation + manual all use these) ---
-    _register_services(hass)
 
     # --- websocket API ---
     ws_api.async_setup(hass)
