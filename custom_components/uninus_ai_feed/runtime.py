@@ -61,6 +61,7 @@ DEFAULTS: dict[str, Any] = {
     "rate_limit_per_min": RATE_LIMIT_PER_MIN_DEFAULT,
     "proposal_ttl_hours": PROPOSAL_TTL_HOURS_DEFAULT,
     "propose_only_mode": False,
+    "ai_chat_target": "panel",
 }
 
 

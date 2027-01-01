@@ -49,6 +49,15 @@ def _options_schema() -> vol.Schema:
             vol.Optional("hermes_model", default="local"): selector.TextSelector(),
             vol.Optional("hermes_verify_ssl", default=False): selector.BooleanSelector(),
             vol.Optional("hermes_webapp_url", default=""): selector.TextSelector(),
+            vol.Optional("ai_chat_target", default="panel"): selector.SelectSelector(
+                selector.SelectSelectorConfig(
+                    options=[
+                        {"value": "panel", "label": "AI 對話面板（內建、永遠可用）"},
+                        {"value": "webapp", "label": "Hermes Webapp（外部、需設定 URL）"},
+                    ],
+                    mode=selector.SelectSelectorMode.DROPDOWN,
+                )
+            ),
             vol.Optional("farm_context", default=""): selector.TextSelector(
                 selector.TextSelectorConfig(multiline=True)
             ),

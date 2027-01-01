@@ -69,7 +69,7 @@
 | I | 呈現分流 | 緊急＝置中對話框；警告以下＝右上提示條堆疊 | 嚴重性分層不打擾 |
 | J | 載入重現 | 不要（重整/載入不自動彈未結緊急） | 鈴鐺＋卡片已 sufficient |
 | K | 延後時數 | 預設 1 小時，可改 2/8（Options 亦可改預設） | snooze 語意 |
-| L | 對話窗口 | **混合**：預設 Hermes Webapp 新窗口（方案 1）；HA 內建「AI 對話」面板列二期（方案 2） | 零聊天 UI 開發起步、功能完整 |
+| L | 對話窗口 | **目標使用者可選**（v0.12.0 選項 C）：Options `ai_chat_target`＝panel（預設、內建面板、永遠可用）／webapp（Hermes Webapp 新窗口）；卡片與通知「帶入 AI 對話」依它路由 | Webapp 在 aarch64 易 OOM＋需設 URL；面板永遠可用＋帶提議／確認／農場整合 |
 | Q1 | automation 可呼叫 | 是——所有服務註冊進 services.yaml＋服務描述；binary_sensor 可當觸發器 | 統一服務路徑 |
 | Q2 | 人工反向觸發 | 是——request_ai 通道（卡片 ⚡/回覆 AI/automation 排程皆可觸發）；推送（/v1/）＋輪詢雙路 | agent→HA 方向已通 |
 | Q3 | 卡片仍存在 | 是——三層的第①層管理面，與彈窗互補不取代 | — |

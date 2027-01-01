@@ -82,6 +82,20 @@ class TestOptionsFlowPrefill(unittest.TestCase):
         self.assertEqual(sug.get("hermes_base_url"), "https://only:1")
         self.assertNotIn("hermes_model", sug)
 
+    def test_schema_has_ai_chat_target(self):
+        # v0.12.0：選項 schema 應含帶入 AI 對話目標（panel／webapp）
+        flow, captured = self._flow({})
+        asyncio.run(flow.async_step_init(None))
+        names = set()
+        for key, _val in captured["data_schema"].schema.items():
+            names.add(key.schema if isinstance(key, vol.Marker) else key)
+        self.assertIn("ai_chat_target", names)
+
+    def test_defaults_ai_chat_target_panel(self):
+        # v0.12.0：預設目標為面板（內建、永遠可用）
+        from custom_components.uninus_ai_feed.runtime import DEFAULTS
+        self.assertEqual(DEFAULTS.get("ai_chat_target"), "panel")
+
 
 if __name__ == "__main__":
     unittest.main()

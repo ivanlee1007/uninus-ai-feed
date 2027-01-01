@@ -2,6 +2,10 @@
 
 Home Assistant 自訂整合：讓 AI agent（[hermes-ha-addon](https://github.com/WolframRavenwolf/hermes-ha-addon)＋本地端 LLM）隨時把農場診斷與訊息寫入 HA，並經三層觸達使用者——**Lovelace 卡片**（管理面）、**瀏覽器級全域彈層**（任何頁面）、**鈴鐺**（跨重整）。支援已知悉/延後/還原/清除、AI 提議的設備控制（窄白名單＋確認框＋管理員＋按壓重驗證）、**回覆 AI（客制指示）**與**帶入 AI 對話**（多輪長對話 session）。
 
+**v0.12.0**（帶入 AI 對話目標可選——選項 C）：Options 新增 `ai_chat_target`（panel／webapp，預設 **panel**）——「帶入 AI 對話」依它路由：**panel** 走 `chat_create(item_id)` 建內建 AI 對話面板對話（前置寫入＋抽設備提議、永遠可用、不需 Webapp 設定，解決 `hermes_webapp_url` 未設或 add-on Web UI 被 OOM 殺時的死路）；**webapp** 維持原有行為（start_chat 建 Hermes session＋開 Webapp）。卡片與全域通知的「帶入 AI 對話」都依目標路由；面板目標建立後提示「已帶入面板」＋引導至面板。新增選項契約測試 2 式；170 式通過。
+
+**v0.11.3**（熱修）：「帶入 AI 對話」前置寫入十餘秒間零回饋（看似無反應）＋http 非安全內容下 `navigator.clipboard` 不可用致複製失敗——按鈕改為立即停用＋「⏳ 帶入中…」＋即時 toast；剪貼簿新增 `execCommand` 備援。
+
 **v0.11.2**（面板 session 農場過濾）：AI 對話面板側欄頂部新增農場過濾 chip 列（全部＋各農場，點擊收窄 session 清單，與 feed 卡行為對齊）；過濾結果為空顯示「這個農場還沒有對話」；農場被刪時自動回全部。補齊面板農場體驗的最後一塊。168 式通過。
 
 **v0.11.1**（面板新對話農場選擇器）：AI 對話面板頁首新增農場下拉（有農場時顯示）——「🌾 未綁定（全域上下文）」或特定農場；新對話綁定所選農場（`chat_create` 帶 `farm_id`），agent 取得該農場上下文。補齊選項 B 的面板 UI 最後一塊（農場綁定不再只從 feed 項目流入）。168 式通過。
@@ -121,6 +125,7 @@ max_items: 20
 | `hermes_model` | `local` | /v1/ 的 model 名稱 |
 | `hermes_verify_ssl` | 否 | 自簽憑證時關閉驗證 |
 | `hermes_webapp_url` | （空） | 「帶入 AI 對話」開啟的 Webapp URL |
+| `ai_chat_target` | `panel` | 「帶入 AI 對話」目標：panel＝內建 AI 對話面板（永遠可用、不需 Webapp）；webapp＝Hermes Webapp（需設 `hermes_webapp_url`） |
 | `farm_context` | （空） | 農場情境（分區/作物），會寫進上下文包 |
 | `popup_critical` / `popup_warning` / `popup_info` | 對話框/提示條/提示條 | 彈層政策逐級可調（對話框/提示條/關） |
 | `reopen_on_load` | 否 | 載時不重現彈層（J） |
@@ -179,8 +184,8 @@ automation:
 
 ### 帶入 AI 對話（L）
 
-每則訊息的「💬 帶入 AI 對話」：上下文包（訊息/設備快照/相關訊息/動作歷史/指示/農場情境）
-寫入新 Hermes session，複製上下文＋開啟 Webapp；項目上留「繼續對話」入口。
+每則訊息的「💬 帶入 AI 對話」：上下文包（訊息/設備快照/相關訊息/動作歷史/指示/農場情境）。
+目標依 Options `ai_chat_target`（v0.12.0）路由：**panel**（預設）→ `chat_create` 建內建 AI 對話面板對話（永遠可用、不需 Webapp）；**webapp** → 寫入新 Hermes session＋複製上下文＋開啟 Webapp。項目上留「繼續對話」入口。
 
 ## 安全模型（摘要）
 

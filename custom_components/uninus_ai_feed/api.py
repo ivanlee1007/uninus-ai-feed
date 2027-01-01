@@ -134,6 +134,7 @@ def async_setup(hass: HomeAssistant) -> None:
             "is_admin": _connection_is_admin(connection),
             "server_time": dt_util.utcnow().isoformat(),
             "md_url": _md_url(),
+            "ai_chat_target": opts.get("ai_chat_target", "panel"),
         })
 
     @websocket_api.websocket_command({vol.Required("type"): WS_SNAPSHOT})
@@ -157,6 +158,7 @@ def async_setup(hass: HomeAssistant) -> None:
             "is_admin": _connection_is_admin(connection),
             "hermes_webapp_url": opts.get("hermes_webapp_url") or "",
             "md_url": _md_url(),
+            "ai_chat_target": opts.get("ai_chat_target", "panel"),
         })
 
     @websocket_api.websocket_command({

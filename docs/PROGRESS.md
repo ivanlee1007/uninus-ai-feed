@@ -604,3 +604,20 @@ root（home-assistant→…→hui-grid-section），BFS 須穿透最底層；重
 **測試**：168 passed；node --check OK；繁中閘門 CLEAN。
 
 **.224 現況**：v0.11.3 已透過 Marketplace 部署（installed_version=v0.11.3；服務中的 feed_card.js 繞過快取 fetch 確認含 _chatPending／_legacyCopy 標記）。Marketplace 在 .224 可用——使用者先透過 Marketplace 面板成功更新到 v0.11.2，再本版改由 Marketplace WS 安裝（refresh → releases 確認 v0.11.3 → install → installed_version 立即收斂），先前 core#191838「hacs.json missing」的顧慮未再現；File editor ingress 401 是死路、已棄。待使用者硬重新整理瀏覽器驗證按鈕回饋。Webapp 直開（hermes_webapp_url）待使用者提供網址後另行設定。
+
+
+### 補記十（v0.12.0 帶入 AI 對話目標使用者可選，2027-01-02）
+
+**背景**：使用者問——「如果沒有設定好 webapp，那可否將『帶入 AI 對話』帶入我們自己的『AI 對話』（面板）中？帶入 webapp 和帶入 AI 對話有何本質上的不同嗎？」評估結論：後端 `chat_create(item_id)` 早就能從 feed 項目建面板對話（v0.4.0 已實作）、但前端從未用 item_id 呼叫它——缺的是純前端路由。使用者選做法 (c)「使用者選」。
+
+**實作**（Options 全域目標＋前端路由）：
+- **新選項** `ai_chat_target`（panel｜webapp，預設 **panel**）：runtime.py DEFAULTS＋config_flow.py 選項 schema 加 SelectSelector；ws_list 與 ws_snapshot 皆暴露（卡片與通知模組都讀得到）。
+- **卡片路由**（feed_card.js）：`_chatTarget` 自 list 回應讀取；「帶入 AI 對話」按鈕依目標分流——panel → `chat_create(item_id)`（建立後 toast「已帶入 AI 對話面板…請至 AI 對話面板查看」、按鈕變「繼續對話（面板）」、重壓只指引不重複建）；webapp → 原有 `start_chat` 行為。
+- **通知路由**（uninus_ai_feed_notify.js）：`S.chatTarget` 自 snapshot 讀取；startChat 同分流。
+- **版本**：0.12.0（const／manifest／兩支 JS 同步）。
+
+**本質差異**（webapp vs 面板，已記入 DESIGN 決策 L）：底層 AI 相同（hermes-ha-addon `/v1/chat/completions`＋X-Hermes-Session-Id）；差異在 session 歸屬（Hermes 後端 vs 整合 store.chats）、可用性（Web UI 在 aarch64 易 OOM＋需設 URL vs 面板內建永遠可用）、功能層（原始 agent vs 整合管理＋提議／確認／農場／串流）。兩套 session 不互通。
+
+**部署**：待透過 Marketplace 安裝。本版含後端變更（config_flow／api／runtime）——Options 選項與 list／snapshot 暴露要 HA 重啟才生效；但面板目標本身不依賴新後端（`chat_create(item_id)` 是既有的）、前端讀不到 `ai_chat_target` 時預設 panel，故安裝＋硬重新整理後「帶入 AI 對話」即先以面板預設運作。
+
+**測試**：170 passed（新增選項契約測試 2 式：schema 含 ai_chat_target＋DEFAULTS 預設為 panel）；node --check OK ×3；繁中閘門 CLEAN ×3。

@@ -5,7 +5,7 @@
 // （uninus_ai_feed_md.js，dynamic import + 純文字 fallback）、重渲染期間
 // 的焦點/彈窗滾動保存（family 慣例，源自 device-monitor-center v0.8.3/0.8.13）。
 const CARD_TAG = "uninus-ai-feed-card";
-const CARD_VERSION = "0.11.3";
+const CARD_VERSION = "0.12.0";
 const EV = "uninus_ai_feed_event";
 const SEV_LABEL = { critical: "緊急", warning: "警告", info: "資訊" };
 const CAT_LABEL = { irrigation: "灌溉", climate: "環境", device: "設備", pest: "病蟲害", insight: "AI 洞察", system: "系統" };
@@ -32,6 +32,7 @@ class UninusAiFeedCard extends HTMLElement {
     this._executed = new Map();   // `${id}:${actionId}` -> true
     this._chats = new Map();      // id -> session label
     this._chatPending = new Set(); // start_chat in flight (item id)
+    this._chatTarget = "panel";    // 帶入 AI 對話目標（panel 或 webapp，v0.12.0）
     this._replyStatus = new Map();// itemId -> {text, cls}
     this._poll = null;
     this._debounce = null;
@@ -105,6 +106,7 @@ class UninusAiFeedCard extends HTMLElement {
       if (this._farm && !this._farmNames[this._farm]) this._farm = null;  // 農場被刪→回全部
       this._isAdmin = !!res.is_admin;
       this._policy = res.policy || {};
+      this._chatTarget = res.ai_chat_target || "panel";  // v0.12.0 帶入目標
       // v0.2.0: shared Markdown module (versioned URL from the backend)
       if (res.md_url && res.md_url !== this._mdUrl) {
         this._mdUrl = res.md_url;
@@ -718,11 +720,29 @@ class UninusAiFeedCard extends HTMLElement {
     }
     chat.addEventListener("click", async () => {
       if (this._chatPending.has(it.id)) return;
+      // v0.12.0 面板目標：已帶入→只指引、不重複建
+      if (this._chatTarget === "panel" && this._chats.has(it.id)) {
+        this._toast("已帶入 AI 對話面板，請至面板繼續");
+        return;
+      }
       this._chatPending.add(it.id);
       chat.disabled = true;
       chat.textContent = "⏳ 帶入中…";
-      this._toast("正在帶入 AI 對話…（前置寫入需十餘秒）");
+      this._toast(this._chatTarget === "panel"
+        ? "正在帶入 AI 對話面板…（前置寫入需十餘秒）"
+        : "正在帶入 AI 對話…（前置寫入需十餘秒）");
       try {
+        if (this._chatTarget === "panel") {
+          // v0.12.0 面板：chat_create(item_id) 建面板對話＋前置寫入
+          const res = await this._hass.callWS({ type: "uninus_ai_feed/chat_create", item_id: it.id });
+          this._chatPending.delete(it.id);
+          const c = res.chat || {};
+          this._chats.set(it.id, "面板");
+          this._toast(`已帶入 AI 對話面板「${c.title || ""}」${res.seeded ? "" : (res.detail || "")}——請至 AI 對話面板查看`);
+          this._render();
+          return;
+        }
+        // v0.12.0 Webapp：start_chat（原有行為）
         const res = await this._hass.callWS({ type: "uninus_ai_feed/start_chat", item_id: it.id, draft: "" });
         this._chatPending.delete(it.id);
         this._chats.set(it.id, res.session_id);

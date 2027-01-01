@@ -29,6 +29,7 @@
     policy: { popup_critical: "dialog", popup_warning: "toast", popup_info: "toast" },
     isAdmin: false,
     webappUrl: "",
+    chatTarget: "panel",   // v0.12.0 帶入目標（panel 或 webapp）
     shown: new Set(),        // `${id}:${updated_at}` — 同一版不重複打擾
     dialog: null,            // {id, detail}
     toasts: [],              // [{id, detail, el, timer}]
@@ -335,6 +336,14 @@
 
   async function startChat(item) {
     try {
+      // v0.12.0 面板目標：chat_create 建面板對話（永遠可用、不需 webapp）
+      if (S.chatTarget === "panel") {
+        const res = await hass.callWS({ type: "uninus_ai_feed/chat_create", item_id: item.id });
+        const c = res.chat || {};
+        toast(`已帶入 AI 對話面板「${c.title || ""}」${res.seeded ? "" : (res.detail || "")}——請至 AI 對話面板查看`);
+        return;
+      }
+      // v0.12.0 Webapp 目標：start_chat（原有行為）
       const res = await hass.callWS({ type: "uninus_ai_feed/start_chat", item_id: item.id, draft: "" });
       const copied = await copyText(res.context_md || "");
       let msg = `對話 session ${res.session_id}：上下文已${copied ? "複製到剪貼簿" : "準備完成"}`;
@@ -481,6 +490,7 @@
     if (snap && snap.policy) S.policy = snap.policy;
     S.isAdmin = !!(snap && snap.is_admin);
     S.webappUrl = (snap && snap.hermes_webapp_url) || "";
+    S.chatTarget = (snap && snap.ai_chat_target) || "panel";  // v0.12.0
     await loadMarkdown(snap && snap.md_url);
   } catch (e) { console.warn("[uaf] snapshot failed (using defaults)", e); }
 
