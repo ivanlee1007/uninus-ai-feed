@@ -8,9 +8,9 @@
 | 項目 | 狀態 |
 |---|---|
 | 倉庫 | `ivanlee1007/uninus-ai-feed`、分支 `main` |
-| 最新版本 | **v0.6.1**（commit `6960c67`、tag `v0.6.1`；對話面板捲動修復＋側欄拖曳——見§十） |
+| 最新版本 | **v0.7.0**（commit `8ececf4`、tag `v0.7.0`；對話面板視覺升級——核准 mockup v0.2；含 v0.6.0/v0.6.1 捲動修復——見§十） |
 | 測試 | **113 passed**（測試 venv：HA 2025.12.0／Python 3.13；venv 在 scratch、24h 閒置會清——重建須 `--no-deps`＋lru-dict 1.4.1 替代，見§十） |
-| .224 已裝 | **v0.6.1 已部署並驗證運行中**（⚠ Marketplace 安裝通道故障→改由 File editor add-on ingress 部署，見§十；資源收斂 `?v=0.6.1`、entry `01MB8B3SNCNNVB8QNT60JKY8AZ` loaded、六服務齊全、行為測試五項全過） |
+| .224 已裝 | **v0.7.0 已部署並驗證運行中**（⚠ Marketplace 安裝通道故障→改由 File editor add-on ingress 部署，見§十；資源收斂 `?v=0.7.0`、entry `01MB8B3SNCNNVB8QNT60JKY8AZ` loaded、六服務齊全、視覺升級實數據驗證通過） |
 | .224 add-on | Wolfram hermes v1.3.19 運行正常（8443 `/health` OK、`/v1/health` hermes 1.1.2）；**LLA 已設（`homeassistant_token` 183 字元）、agent 回報閉環實測通過**（見§九） |
 | .222 | **正式站、已凍結**（使用者指示：不要再碰；AI-feed 測試堆疊已遷 .224） |
 | .223 | 已棄用 |
@@ -356,5 +356,30 @@ aiodns==3.5.0／pycares==4.11.0，加 pytest）。113 式全過。
 （頁首狀態列、訊息頭像＋時間戳、動態思考指示、提議卡狀態膠囊＋≥44px 按鈕、
 session 相對時間）——核准前不動 production code；v0.6.x 結構修復與此無關、已部署。
 
-**現況**：.224＝v0.6.1 部署並驗證運行中；GitHub releases v0.6.0／v0.6.1 已發布；
+**現況**：.224＝v0.7.0 部署並驗證運行中；GitHub releases v0.6.0／v0.6.1／v0.7.0 已發布；
 Marketplace 通道故障（見上），後續部署走 File editor ingress 通道。
+
+### 補記（v0.7.0，2027-01-01 晚）
+
+**視覺升級部署與驗證**：使用者核准 mockup v0.2 → commit `8ececf4`、tag/release
+`v0.7.0` → File editor ingress 四檔部署（逐檔讀回 sha256 比對）→ check_config valid →
+重啟 → 資源收斂 `?v=0.7.0`、靜檔標記 0.7.0、entry loaded、六服務。實數據驗證：
+狀態副標「已連線・2 個對話」、session 相對時間（1 小時前／4 小時前）、10 頭像＋10 時間戳、
+提議卡狀態膠囊（✗ 執行失敗／✗ 已拒絕）、處理人列「由 admin 於 18:55 拒絕」（後端
+`actor`／`resolved_at` 如實呈現）、失敗原因列（`result`）、等寬碼框 ×6、固定高度
+684px@950 viewport（clamp 生效）。資料面查證：訊息 `ts`、提議 `actor`／`resolved_at`／
+`result` 皆為 storage.py 既有欄位，前端無捏造。
+
+**探查發現 1——瀏覽器 profile HTTP 快取可在核心重啟期間損壞**：舊 browser session
+profile 在 v0.7.0 重啟後所有 dashboard 內容區空白、零 console 錯誤、chunk 全數
+200＋content-type 正常、dashboard 設定完整、自訂元素已註冊——reload 與同 session
+新分頁皆復現；**全新 browser session（乾淨 profile）立即正常**。教訓：此簽名
+（全空白＋零錯誤＋chunk 正常）先開新 session 驗證，不要追server端根因。
+
+**探查發現 2——深度限制遞迴 walk 在 sections 檢視會漏元素**：`hui-sections-view`
+層級深，遞迴 walk（d>30）找不到已掛載的卡片；改用**無限深 BFS**（shadow root
+隊列）正確找到全部元素。教訓：DOM 探查一律用 BFS，不用深度限制遞迴。
+
+**已知小項（下版處理）**：面板首次 `_refresh` 若遇瞬態失敗（視圖切換期間 WS 短暫
+中斷），會顯示「離線／空狀態」直到 60s 輪詢自癒（實測會自癒）。計劃：catch 分支加
+3s 一次性重試（generation guard＋disconnectedCallback 清理）。
