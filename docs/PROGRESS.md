@@ -8,9 +8,9 @@
 | 項目 | 狀態 |
 |---|---|
 | 倉庫 | `ivanlee1007/uninus-ai-feed`、分支 `main` |
-| 最新版本 | **v0.7.0**（commit `8ececf4`、tag `v0.7.0`；對話面板視覺升級——核准 mockup v0.2；含 v0.6.0/v0.6.1 捲動修復——見§十） |
+| 最新版本 | **v0.7.1**（commit `d73e144`、tag `v0.7.1`；面板首刷重試＋初始狀態中性化——見§十） |
 | 測試 | **113 passed**（測試 venv：HA 2025.12.0／Python 3.13；venv 在 scratch、24h 閒置會清——重建須 `--no-deps`＋lru-dict 1.4.1 替代，見§十） |
-| .224 已裝 | **v0.7.0 已部署並驗證運行中**（⚠ Marketplace 安裝通道故障→改由 File editor add-on ingress 部署，見§十；資源收斂 `?v=0.7.0`、entry `01MB8B3SNCNNVB8QNT60JKY8AZ` loaded、六服務齊全、視覺升級實數據驗證通過） |
+| .224 已裝 | **v0.7.1 已部署並驗證運行中**（⚠ Marketplace 安裝通道故障→改由 File editor add-on ingress 部署，見§十；資源收斂 `?v=0.7.1`、entry `01MB8B3SNCNNVB8QNT60JKY8AZ` loaded、六服務齊全、視覺升級實數據驗證通過） |
 | .224 add-on | Wolfram hermes v1.3.19 運行正常（8443 `/health` OK、`/v1/health` hermes 1.1.2）；**LLA 已設（`homeassistant_token` 183 字元）、agent 回報閉環實測通過**（見§九） |
 | .222 | **正式站、已凍結**（使用者指示：不要再碰；AI-feed 測試堆疊已遷 .224） |
 | .223 | 已棄用 |
@@ -383,3 +383,20 @@ profile 在 v0.7.0 重啟後所有 dashboard 內容區空白、零 console 錯�
 **已知小項（下版處理）**：面板首次 `_refresh` 若遇瞬態失敗（視圖切換期間 WS 短暫
 中斷），會顯示「離線／空狀態」直到 60s 輪詢自癒（實測會自癒）。計劃：catch 分支加
 3s 一次性重試（generation guard＋disconnectedCallback 清理）。
+
+### 補記二（v0.7.1，2027-01-01）
+
+**首刷重試＋中性初始狀態上線**：commit `d73e144`、tag/release `v0.7.1`。上述小項已
+處理——catch 分支加 3s 一次性重試（`_retryT`，disconnectedCallback 清理）；hass 到達
+前副標顯示「載入中…」而非「離線」。部署：ingress 四檔（雜湊核對）→check_config
+valid→重啟→資源收斂 `?v=0.7.1`、靜檔含 retry/載入中標記、entry loaded、六服務。
+實機見證「載入中…」→「已連線・2 個對話」自癒全程（10 頭像、3 膠囊、resizer 在）。
+
+**探查發現 3——session 回收後 js() 會指到 stale/internal tab**：browser session 被
+回收（分頁變 about:blank）再登入後，JS .evaluate 的文件與截圖像素可為不同文檔：
+截圖顯示面板完整渲染，BFS 卻找不到任何卡片元素（只看到半渲染的 hui-view-container）。
+**解法：`ensure_real_tab()` 後再探查**——呼叫後立即看到完整 DOM（sections-view、
+cards、panel 全部在）。教訓：「元素找不到」先用 ensure_real_tab() 排除 tab 目標錯位，
+再懷疑渲染問題；截圖（像素）與 DOM 探查（JS 文件）結論衝突時，以 ensure_real_tab()
+後的探查為準。註：§十補記一的「profile 快取損壞」事件（像素全空白＋新 profile 正常）
+與此為兩種不同現象，前者記錄照舊、此為新發現。
