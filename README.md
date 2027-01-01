@@ -2,6 +2,11 @@
 
 Home Assistant 自訂整合：讓 AI agent（[hermes-ha-addon](https://github.com/WolframRavenwolf/hermes-ha-addon)＋本地端 LLM）隨時把農場診斷與訊息寫入 HA，並經三層觸達使用者——**Lovelace 卡片**（管理面）、**瀏覽器級全域彈層**（任何頁面）、**鈴鐺**（跨重整）。支援已知悉/延後/還原/清除、AI 提議的設備控制（窄白名單＋確認框＋管理員＋按壓重驗證）、**回覆 AI（客制指示）**與**帶入 AI 對話**（多輪長對話 session）。
 
+**v0.3.4**（agent 回報修正）：`AGENT_TASK_SYSTEM_PROMPT` 明確點名 `ha_call_service` 工具——.224
+實測發現 request_ai 投遞後 agent 收了請求、也跑了 LLM，唯獨沒呼叫 post_message 回報（對照組：直接
+curl 明確指示「呼叫 ha_call_service 工具」就會成功寫進 feed）。原本 system prompt 只說「呼叫
+uninus_ai_feed.post_message」、沒點名工具，agent 沒連想到要用 ha_call_service。74 式通過。
+
 **v0.3.3**（送達競態修復）：`_deliver` 不再覆蓋 agent 已結案的 done 終態——先前 agent 的回報
 （post_message→done）會先於 hermes_post 的同步 HTTP 回應返回，接著 `_deliver` 收到 200 後無條件
 設 processing、把 done 蓋掉（症狀：請求永久停 processing、無法結案）。現在先查終態再寫（成功、
