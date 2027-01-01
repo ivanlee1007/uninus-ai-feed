@@ -11,7 +11,7 @@
 | 最新版本 | **v0.5.1**（commit `94470e0`、tag `v0.5.1`；修復 chat 指令常數遮罩殘留——見§九） |
 | 測試 | **113 passed**（測試 venv：HA 2025.12.0；含 v0.5.1 新增 `test_ws_contract.py` 3 式） |
 | .224 已裝 | **v0.5.1 已部署並驗證運行中**（Marketplace 倉庫 id `1518131622`；資源收斂 `?v=0.5.1`、entry `01MB8B3SNCNNVB8QNT60JKY8AZ` loaded、六服務齊全、`chat_send`／`chat_resolve_proposal` 指令註冊驗證通過、儀表板「AI 農場診斷」view 兩卡渲染正常——見§九） |
-| .224 add-on | Wolfram hermes v1.3.19 運行正常（8443 `/health` OK、`/v1/health` hermes 1.1.2）；**`homeassistant_token`（LLA）仍空——agent 回報閉環待使用者建立 LLA 後驗證** |
+| .224 add-on | Wolfram hermes v1.3.19 運行正常（8443 `/health` OK、`/v1/health` hermes 1.1.2）；**LLA 已設（`homeassistant_token` 183 字元）、agent 回報閉環實測通過**（見§九） |
 | .222 | **正式站、已凍結**（使用者指示：不要再碰；AI-feed 測試堆疊已遷 .224） |
 | .223 | 已棄用 |
 
@@ -271,18 +271,24 @@ chat 裡）。add-on 恢復後照§五-6 收尾。
 - 上個 session 在「移除→重裝」中途斷線，config entry 未重建（整合未載入、服務與資源
   全空、卡片 JS 404）。本 session 已重建：REST config flow 建立 entry
   `01MB8B3SNCNNVB8QNT60JKY8AZ`（loaded），選項 hermes_base_url=`https://192.168.1.224:8443`、
-  verify_ssl=false、model=local；**`hermes_api_key` 留空待使用者填**（秘密、助理不代輸入；
-  值＝add-on access_password）。
+  verify_ssl=false、model=local；`hermes_api_key` 其後由使用者經 options 表單填入並實測正確
+  （秘密、助理不代輸入）。
 - Marketplace 更新至 v0.5.1 → 核心重啟（.224 為 VM、開機快，停機數秒屬正常）→ 運行世代
   驗證全過：`chat_send`／`chat_resolve_proposal` 幽靈探測回 `not_found`（指令已註冊）、
   資源收斂 `?v=0.5.1`、靜檔 0.5.1、六服務齊全、chat session 與 feed 資料跨重啟持久。
 - 儀表板「UNiNUS」dashboard 已有「AI 農場診斷」view（path `ai_feed`）：feed 卡＋對話面板
   兩卡渲染正常（截圖驗證：頁腳 v0.5.1、篩選 pills、診斷條目、「⚡ 請 AI 立即診斷」與
   「+ 新對話」按鈕在場、無錯誤卡）。
-- **待補**：① 使用者填 `hermes_api_key` → 實測 chat_send 送達 agent＋回報閉環；
-  ② LLA（Profile UI 建立→add-on `homeassistant_token`→重啟 add-on）→ agent 主動回報
-  閉環；③ 確認模式端到端實測（agent 輸出 uaf-proposal→面板確認卡→確認執行/拒絕）。
-- **測試殘留**：chat session「__probe__」（空、無刪除指令可清——storage 有 delete_chat
-  但未經 WS/服務暴露；無害，CHAT_MAX_SESSIONS 修剪會自然淘汰）。feed 有 1 則 active
-  警告條目「全場診斷：HA 上未發現任何農場感測實體」（上個 session 的實測產物，留著當
-  渲染驗證素材；要清可用 clear 服務）。
+- **端到端實測全數通過（2027-01-01 傍晚，api_key 填入後）**：
+  ① options 提交觸發 entry reload → 六支服務全存活（v0.3.5 回歸點通過）；
+  ② `chat_send` 送測試訊息 → agent 12 秒內回應（key 正確、送達鏈通）；
+  ③ 確認模式 E2E：agent 輸出 `uaf-proposal` 塊→後端解析存提議（pending）→面板渲染
+  提議卡（管理員可見「確認執行／拒絕」按鈕）→UI 點「拒絕」→狀態 rejected；confirm
+  幽靈實體→`no_entity` 拒絕＋提議標 failed＋原因記錄（安全重驗證生效）；
+  ④ agent 回報閉環：請 agent 經 `ha_call_service` 呼叫 post_message 寫入
+  「閉環驗證 v0.5.1」→feed 收到（source=agent）→驗證後已 clear。
+  add-on 端 LLA（`homeassistant_token`，183 字元）已設、`hass_url` 指向本機。
+- **測試殘留**：chat session「__probe__」（含本輪實測對話與三筆已結提議；無刪除指令可清
+  ——storage 有 `delete_chat` 但未經 WS/服務暴露；無害，CHAT_MAX_SESSIONS 修剪會自然
+  淘汰）。feed 有 1 則 active 警告條目「全場診斷：HA 上未發現任何農場感測實體」
+  （上個 session 的實測產物，留著當渲染驗證素材；要清可用 clear 服務）。
