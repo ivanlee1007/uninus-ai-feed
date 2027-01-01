@@ -25,6 +25,7 @@ from homeassistant.util import dt as dt_util
 from .const import (
     DOMAIN,
     WS_CHAT_CREATE,
+    WS_CHAT_DELETE,
     WS_CHAT_LIST,
     WS_CHAT_RESOLVE_PROPOSAL,
     WS_CHAT_SEND,
@@ -426,6 +427,25 @@ def async_setup(hass: HomeAssistant) -> None:
         connection.send_result(msg["id"], {"ok": True, "status": "executed",
                                            "service": service, "target": target})
 
+    @websocket_api.websocket_command({
+        vol.Required("type"): WS_CHAT_DELETE,
+        vol.Required("session_id"): str,
+    })
+    @websocket_api.async_response
+    async def ws_chat_delete(hass: Any, connection: Any, msg: dict) -> None:
+        """刪除對話 session（管理員限定——破壞性操作；訊息與提議一併移除）。"""
+        if not _connection_is_admin(connection):
+            connection.send_error(msg["id"], "admin_required",
+                                  "管理員限定：只有管理員可刪除對話")
+            return
+        store = get_store(hass)
+        if store.get_chat(msg["session_id"]) is None:
+            connection.send_error(msg["id"], "not_found", "找不到對話")
+            return
+        store.delete_chat(msg["session_id"])
+        await store.async_save()
+        connection.send_result(msg["id"], {"ok": True})
+
     websocket_api.async_register_command(hass, ws_list)
     websocket_api.async_register_command(hass, ws_snapshot)
     websocket_api.async_register_command(hass, ws_execute_action)
@@ -434,3 +454,4 @@ def async_setup(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_chat_create)
     websocket_api.async_register_command(hass, ws_chat_send)
     websocket_api.async_register_command(hass, ws_chat_resolve_proposal)
+    websocket_api.async_register_command(hass, ws_chat_delete)

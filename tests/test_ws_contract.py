@@ -79,5 +79,15 @@ class TestFrontendBackendContract(unittest.TestCase):
         )
 
 
+class TestChatDeleteContract(unittest.TestCase):
+    """v0.8.0：chat_delete 常數釘值——遮罩事故回歸防止（v0.5.1 教訓）。"""
+
+    def test_chat_delete_constant_exact(self):
+        self.assertEqual(
+            getattr(const, "WS_CHAT_DELETE", None),
+            "uninus_ai_feed/chat_delete",
+        )
+
+
 if __name__ == "__main__":
     unittest.main()

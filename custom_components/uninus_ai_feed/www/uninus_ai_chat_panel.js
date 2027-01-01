@@ -11,8 +11,10 @@
 // ≥44px 觸控按鈕（決策 F）＋結案處理人／時間、session 相對時間、卡片化選取態。
 // v0.7.1：首刷瞬態失敗（視圖切換期間 WS 短暫中斷）→3s 一次性重試，不再卡舊狀態
 // 到輪詢週期；hass 到達前副標顯示「載入中…」而非「離線」。
+// v0.8.0：session 刪除（管理員限定）——兩段式內聯確認（✕→確認刪除／取消），
+// 走 chat_delete WS 指令；刪除當前 session 後回到空狀態由 _refresh 重選。
 const CARD_TAG = "uninus-ai-chat-panel";
-const CARD_VERSION = "0.7.1";
+const CARD_VERSION = "0.8.0";
 const EV_CHAT_DONE = "uninus_ai_feed_chat_done";
 // 提議狀態膠囊（文字、樣式類名）
 const PROP_CHIP = {
@@ -216,6 +218,20 @@ class UninusAiChatPanel extends HTMLElement {
     await this._refresh();
   }
 
+  // v0.8.0：刪除 session（管理員限定；兩段確認由 UI 端把關，後端再驗一次 admin）
+  async _deleteSession(id) {
+    if (!this._hass) return;
+    try {
+      await this._hass.callWS({
+        type: "uninus_ai_feed/chat_delete", session_id: id,
+      });
+      if (this._activeId === id) this._activeId = null;
+    } catch (e) {
+      console.warn("[uaf-chat] delete failed", e);
+    }
+    await this._refresh(); // _activeId 為空時 _refresh 會重選第一個 session
+  }
+
   _proposalCard(s, p) {
     const status = p.status || "pending";
     const card = document.createElement("div");
@@ -417,6 +433,40 @@ class UninusAiChatPanel extends HTMLElement {
       item.appendChild(p);
       item.appendChild(time);
       item.addEventListener("click", () => this._selectSession(s.id));
+      // v0.8.0：管理員可見刪除鍵——兩段式內聯確認（破壞性操作留在情境內）
+      if (this._isAdmin) {
+        const del = document.createElement("button");
+        del.className = "aichat-del";
+        del.textContent = "✕";
+        del.title = "刪除對話";
+        del.addEventListener("click", (ev) => {
+          ev.stopPropagation(); // 不觸發選取 session
+          const box = document.createElement("div");
+          box.className = "aichat-del-confirm";
+          const q = document.createElement("span");
+          q.className = "aichat-del-q";
+          q.textContent = "刪除這個對話？";
+          const yes = document.createElement("button");
+          yes.className = "aichat-del-yes";
+          yes.textContent = "確認刪除";
+          yes.addEventListener("click", (ev2) => {
+            ev2.stopPropagation();
+            this._deleteSession(s.id);
+          });
+          const no = document.createElement("button");
+          no.className = "aichat-del-no";
+          no.textContent = "取消";
+          no.addEventListener("click", (ev2) => {
+            ev2.stopPropagation();
+            this._render(); // 重繪還原 ✕ 鍵
+          });
+          box.appendChild(q);
+          box.appendChild(yes);
+          box.appendChild(no);
+          item.replaceChildren(box);
+        });
+        item.appendChild(del);
+      }
       sidebar.appendChild(item);
     }
     body.appendChild(sidebar);
@@ -615,11 +665,24 @@ class UninusAiChatPanel extends HTMLElement {
 /* 側欄：卡片化 session 項目 */
 .aichat-sessions{width:260px;flex:0 0 260px;border-right:1px solid var(--br);
   overflow-y:auto;background:var(--soft);padding:6px}
-.aichat-session{padding:9px 11px;border-radius:10px;cursor:pointer;margin-bottom:2px}
+.aichat-session{padding:9px 11px;border-radius:10px;cursor:pointer;margin-bottom:2px;position:relative}
 .aichat-session:hover{background:var(--card-background-color,#fff)}
 .aichat-session.active{background:var(--card-background-color,#fff);
   box-shadow:inset 3px 0 0 var(--primary-color,#058946),0 1px 3px rgba(15,23,42,.08)}
-.aichat-session-title{font-size:12.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.aichat-session-title{font-size:12.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding-right:18px}
+/* v0.8.0：session 刪除鍵＋兩段確認 */
+.aichat-del{position:absolute;top:5px;right:5px;width:20px;height:20px;border:none;
+  border-radius:50%;background:transparent;color:inherit;opacity:.35;cursor:pointer;
+  font-size:11px;line-height:1;display:flex;align-items:center;justify-content:center;padding:0}
+.aichat-del:hover{opacity:1;background:rgba(197,48,48,.12);color:#c53030}
+.aichat-del-confirm{display:flex;gap:6px;align-items:center;flex-wrap:wrap;padding:2px 0}
+.aichat-del-q{font-size:11px;opacity:.8;flex:1 0 100%}
+.aichat-del-yes{border:1px solid #c53030;background:#c53030;color:#fff;border-radius:8px;
+  padding:4px 10px;font-size:11px;font-weight:600;cursor:pointer}
+.aichat-del-yes:hover{opacity:.9}
+.aichat-del-no{border:1px solid var(--br);background:transparent;color:inherit;
+  border-radius:8px;padding:4px 10px;font-size:11px;cursor:pointer}
+.aichat-del-no:hover{background:var(--soft)}
 .aichat-session-preview{font-size:11px;opacity:.7;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .aichat-session-time{font-size:10.5px;opacity:.5;margin-top:3px}
 .aichat-chat{flex:1;display:flex;flex-direction:column;min-width:0}
