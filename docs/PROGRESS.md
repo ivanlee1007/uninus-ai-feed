@@ -8,9 +8,9 @@
 | 項目 | 狀態 |
 |---|---|
 | 倉庫 | `ivanlee1007/uninus-ai-feed`、分支 `main` |
-| 最新版本 | **v0.5.1**（commit `94470e0`、tag `v0.5.1`；修復 chat 指令常數遮罩殘留——見§九） |
-| 測試 | **113 passed**（測試 venv：HA 2025.12.0；含 v0.5.1 新增 `test_ws_contract.py` 3 式） |
-| .224 已裝 | **v0.5.1 已部署並驗證運行中**（Marketplace 倉庫 id `1518131622`；資源收斂 `?v=0.5.1`、entry `01MB8B3SNCNNVB8QNT60JKY8AZ` loaded、六服務齊全、`chat_send`／`chat_resolve_proposal` 指令註冊驗證通過、儀表板「AI 農場診斷」view 兩卡渲染正常——見§九） |
+| 最新版本 | **v0.6.1**（commit `6960c67`、tag `v0.6.1`；對話面板捲動修復＋側欄拖曳——見§十） |
+| 測試 | **113 passed**（測試 venv：HA 2025.12.0／Python 3.13；venv 在 scratch、24h 閒置會清——重建須 `--no-deps`＋lru-dict 1.4.1 替代，見§十） |
+| .224 已裝 | **v0.6.1 已部署並驗證運行中**（⚠ Marketplace 安裝通道故障→改由 File editor add-on ingress 部署，見§十；資源收斂 `?v=0.6.1`、entry `01MB8B3SNCNNVB8QNT60JKY8AZ` loaded、六服務齊全、行為測試五項全過） |
 | .224 add-on | Wolfram hermes v1.3.19 運行正常（8443 `/health` OK、`/v1/health` hermes 1.1.2）；**LLA 已設（`homeassistant_token` 183 字元）、agent 回報閉環實測通過**（見§九） |
 | .222 | **正式站、已凍結**（使用者指示：不要再碰；AI-feed 測試堆疊已遷 .224） |
 | .223 | 已棄用 |
@@ -292,3 +292,69 @@ chat 裡）。add-on 恢復後照§五-6 收尾。
   ——storage 有 `delete_chat` 但未經 WS/服務暴露；無害，CHAT_MAX_SESSIONS 修剪會自然
   淘汰）。feed 有 1 則 active 警告條目「全場診斷：HA 上未發現任何農場感測實體」
   （上個 session 的實測產物，留著當渲染驗證素材；要清可用 clear 服務）。
+
+## 十、v0.6.0→v0.6.1：對話面板捲動修復、側欄拖曳與 .224 手動部署通道（2027-01-01）
+
+**使用者回饋**：對話面板太陽春；訊息不能捲動、一直加長累積造成畫面無限拉長；
+左右兩側寬度要可拖曳調整。
+
+**根因診斷**：
+1. 無限拉長：`:host{height:100%}` 在 sections 檢視下父層高度為 auto → 約束失效 →
+   `.aichat-messages` 的 `overflow-y:auto` 永不觸發 → 卡片隨訊息無限長高。
+2. 捲動被偷走：每次 HA 狀態變化（農場環境每數秒）整棵重建 DOM 且強制捲到底、
+   打字中焦點丟失。
+
+**v0.6.0（commit `49518e2`）**：host 改固定高度 `clamp(480px,72vh,860px)`＋訊息區
+`min-height:0`／`overscroll-behavior:contain`；重渲染保留捲動／焦點／caret（僅黏底
+或使用者動作才跟底）；hass 更新去抖 400ms；側欄拖曳分隔（180–520px、localStorage
+持久、雙擊重設、方向鍵微調、拖曳中阻止重建保 pointer capture、≤640px 自動隱藏）；
+細版主題化捲軸。
+
+**v0.6.1（commit `6960c67`）**：部署後行為測試抓到真 bug——v0.6.0 只記錄「黏底」
+布林、未記錄像素位置，非黏底時重渲染後捲動歸零。補 `msgsTop` 記錄＋else 分支恢復。
+**行為測試五項全過**：捲動保留（500→500）、黏底跟底（gap 0）、拖曳（+81px 並持久）、
+方向鍵（+16px）、雙擊重設（261px、storage 清除）。
+
+**.224 Marketplace 安裝故障（發現、未解）**：`marketplace/repository/install` 報
+「missing the hacs.json file required for installation」，但 hacs.json 確在 tag 中
+（git ls-tree、GitHub API 200、zip 內容、rate limit 55/60 皆排除）。屬上游已知問題：
+core#191838——容器內抓取 hacs.json 失敗（DNS／限流／網路）一律誤報「檔案缺失」；
+社群根因指向容器 DNS（hassio_dns）；PR #198352（2026-12-21 合併）才區分 404 與其他
+失敗，.224 的 2026.12.4 未含。補傳 top-level 結構 ZIP asset＋refresh 無效。
+**結論：Marketplace 通道在 .224 不可用，待上游修正或修容器網路。**
+
+**手動部署通道（實測可行，取代 Marketplace）**：File editor add-on
+（core_configurator 6.3.1，僅 ingress）：
+1. WS 建 ingress session：`supervisor/api POST /ingress/session` → token；
+2. `document.cookie='ingress_session=<token>; path=/api/hassio_ingress/; SameSite=Lax'`
+   （純 HTTP 不加 Secure）；
+3. API：`GET api/listdir?path=`、`GET api/file?filename=<絕對路徑>`、
+   `POST api/save`（form：filename＋text，可覆寫）、`POST api/delete`
+   （**參數是 path 不是 filename**）；check_config 用 Core REST
+   `config/core/check_config`（configurator 自己的端點 POST 回 Invalid method）；
+4. 預檢全流程照 api-first-live-deployment-safety 執行：唯讀目錄確認掛載點
+   `/homeassistant/`；下載磁盤現行 4 檔與 git v0.5.1 blob 比 sha256（全符→回滾基線
+   ＝tag）；一次性探測檔建／讀／覆寫／刪（測後清除）；逐檔寫入＋讀回 sha256 比對；
+   check_config valid；重啟（fire-and-forget＋輪詢恢復證據）；重啟後驗證（靜檔版本
+   標記、資源收斂 ?v=、entry loaded、六服務）。
+
+**測試 venv 重建備忘**：scratch venv 24h 閒置會被清。重建：HA 2025.12.0 需要
+Python≥3.13.2；Windows 無 lru-dict==1.3.0 的 cp313 預編譯輪（源碼建需 MSVC）→
+`uv venv --python 3.13`＋`uv pip install --no-deps homeassistant==2025.12.0`＋從
+`importlib.metadata.requires` 列出 dependency（剔 lru-dict 1.3.0、代以 1.4.1，釘
+aiodns==3.5.0／pycares==4.11.0，加 pytest）。113 式全過。
+
+**前端探查備忘（2026.12.4）**：
+- dashboard 根路徑為 `/dashboard-uninus/<view>`（舊 `/lovelace/dashboard-uninus/...`
+  會導向預設總覽）。
+- sections 檢視 lazy rendering：首屏外卡片不進 DOM——先滾內部容器進視野才 walk 得到。
+- `document.body.innerText` 不穿 shadow DOM——DOM 探查必須自訂 walk（深度≥30）。
+- 核心重啟後瀏覽器 session cookie 可能失效→REST 401／前端空白：清 localStorage
+  重新登入即恢復（WS 通道通常不受影響）。
+
+**待批准（設計預覽閘門）**：`docs/mockups/ai-chat-panel-v0.2.html` 視覺升級提案
+（頁首狀態列、訊息頭像＋時間戳、動態思考指示、提議卡狀態膠囊＋≥44px 按鈕、
+session 相對時間）——核准前不動 production code；v0.6.x 結構修復與此無關、已部署。
+
+**現況**：.224＝v0.6.1 部署並驗證運行中；GitHub releases v0.6.0／v0.6.1 已發布；
+Marketplace 通道故障（見上），後續部署走 File editor ingress 通道。
