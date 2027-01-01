@@ -551,3 +551,19 @@ get_farms 讀 farm_id/context/allowlist → post_message 按農場名稱標記�
 （17 筆舊項目未綁定、只在「全部」）。測試產物已清理（農場 subentry 刪除、測試 item
 cleared）。注意：`config_entries/subentries/list` WS 回應省略 data 欄位（server 端
 get_farms 讀真實資料）；REST 服務呼叫回 `[]`（不回 handler dict）。
+
+
+### 補記七（v0.11.1 面板新對話農場選擇器，2027-01-01）
+
+**選項 B 殘項續**——AI 對話面板加農場選擇器，補齊面板 UI：
+
+- **選擇器**：面板頁首於 `this._farms.length` 時顯示下拉——「🌾 未綁定（全域上下文）」
+  （預設）＋各農場；選取更新 `this._newChatFarm`。
+- **綁定**：`_newChat()` 於有選農場時帶 `farm_id` 給 `chat_create` → session 帶 `farm_id` →
+  agent 經 `chat_system_prompt` 取得該農場上下文。
+- **CSS**：`.aichat-farm-sel`（圓角下拉、跟隨面板色盤）。
+- **後端零變更**：`chat_create` 的 `farm_id` 參數 v0.11.0 已實作。
+- **測試**：168 passed（面板為 JS、node --check OK；chat_create farm_id 路徑由 v0.11.0
+  resolve_farm／create_chat 單元測試覆蓋）。
+
+**.224 現況**：v0.11.1 部署＋E2E 後補記。
