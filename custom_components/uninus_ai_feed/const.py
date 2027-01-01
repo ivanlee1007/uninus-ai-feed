@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 DOMAIN = "uninus_ai_feed"
-VERSION = "0.4.0"
+VERSION = "0.4.1"
 
 # --- platforms / static assets ---
 STATIC_URL_PATH = "/uninus_ai_feed"
@@ -11,6 +11,11 @@ CARD_FILE = "uninus_ai_feed_card.js"
 CARD_ELEMENT = "uninus-ai-feed-card"
 # Lovelace card resource path (auto-registered in storage mode; ?v= busts cache)
 CARD_RESOURCE_PATH = f"{STATIC_URL_PATH}/{CARD_FILE}"
+CHAT_CARD_FILE = "uninus_ai_chat_panel.js"
+CHAT_CARD_RESOURCE_PATH = f"{STATIC_URL_PATH}/{CHAT_CARD_FILE}"
+# 這支整合會自動註冊為 Lovelace resource 的所有卡片模組（主 feed 卡片＋AI
+# 對話面板）。收斂與移除都迭代這份清單。
+CARD_RESOURCE_PATHS = (CARD_RESOURCE_PATH, CHAT_CARD_RESOURCE_PATH)
 MARKDOWN_MODULE = "uninus_ai_feed_md.js"
 
 # --- services ---

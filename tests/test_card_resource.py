@@ -42,11 +42,13 @@ from custom_components.uninus_ai_feed import (  # noqa: E402
 )
 from custom_components.uninus_ai_feed.const import (  # noqa: E402
     CARD_RESOURCE_PATH,
+    CHAT_CARD_RESOURCE_PATH,
     DOMAIN,
     VERSION,
 )
 
 DESIRED = f"{CARD_RESOURCE_PATH}?v={VERSION}"
+CHAT_DESIRED = f"{CHAT_CARD_RESOURCE_PATH}?v={VERSION}"
 FOREIGN = f"https://cdn.example.com{CARD_RESOURCE_PATH}"
 INTERNAL = "http://192.168.1.223:8123"
 
@@ -164,6 +166,11 @@ class CardResourceOwnershipTests(unittest.TestCase):
         self.assertTrue(_ours(hass, CARD_RESOURCE_PATH))
         self.assertTrue(_ours(hass, DESIRED))
 
+    def test_ours_chat_panel_path(self):
+        hass, _ = make_hass()
+        self.assertTrue(_ours(hass, CHAT_CARD_RESOURCE_PATH))
+        self.assertTrue(_ours(hass, CHAT_DESIRED))
+
     def test_ours_rejects_other_path(self):
         hass, _ = make_hass()
         self.assertFalse(_ours(hass, "/other/card.js"))
@@ -216,6 +223,18 @@ class ConvergenceTests(unittest.TestCase):
         run(_async_converge_card_resource(hass))
         self.assertEqual([DESIRED], urls(col))
         self.assertEqual([DESIRED], [c["url"] for c in col.created])
+
+    def test_converge_chat_panel_path(self):
+        col = FakeCollection()
+        hass, _ = make_hass(col)
+        run(_async_converge_card_resource(hass, CHAT_CARD_RESOURCE_PATH))
+        self.assertEqual([CHAT_DESIRED], urls(col))
+
+    def test_converge_one_path_leaves_other_alone(self):
+        col = FakeCollection(items=[{"url": DESIRED}])
+        hass, _ = make_hass(col)
+        run(_async_converge_card_resource(hass, CHAT_CARD_RESOURCE_PATH))
+        self.assertEqual(sorted([DESIRED, CHAT_DESIRED]), urls(col))
 
     def test_converge_upgrades_unversioned_in_place(self):
         col = FakeCollection(items=[{"url": CARD_RESOURCE_PATH}])
@@ -291,7 +310,7 @@ class ScheduleTests(unittest.TestCase):
         hass, tasks = make_hass(col)
         _async_schedule_resource_registration(hass)
         run(tasks[0])
-        self.assertEqual([DESIRED], urls(col))
+        self.assertEqual(sorted([DESIRED, CHAT_DESIRED]), urls(col))
 
 
 class RemoveEntryTests(unittest.TestCase):
@@ -304,6 +323,16 @@ class RemoveEntryTests(unittest.TestCase):
         entry = SimpleNamespace(entry_id="e1")
         run(async_remove_entry(hass, entry))
         self.assertTrue(hass.data.get(_RESOURCE_REMOVED))
+        self.assertEqual([FOREIGN], urls(col))
+
+    def test_remove_entry_deletes_both_our_resources(self):
+        col = FakeCollection(items=[
+            {"url": DESIRED},
+            {"url": CHAT_DESIRED},
+            {"url": FOREIGN},
+        ])
+        hass, _ = make_hass(col, entries=[SimpleNamespace(entry_id="e1")])
+        run(async_remove_entry(hass, SimpleNamespace(entry_id="e1")))
         self.assertEqual([FOREIGN], urls(col))
 
     def test_remove_entry_keeps_resource_while_other_entries_exist(self):

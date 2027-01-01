@@ -37,6 +37,7 @@ from .const import (
     CAP_PROMPT,
     CATEGORIES,
     CARD_RESOURCE_PATH,
+    CARD_RESOURCE_PATHS,
     DOMAIN,
     PRUNE_INTERVAL_SEC,
     RATE_LIMIT_PER_MIN_DEFAULT,
@@ -136,16 +137,20 @@ SVC_REQUEST_SCHEMA = vol.Schema(
 # versioned ?v= URL dedupes and upgrades in place; uninstall removes it.
 
 
-def _ours(hass: HomeAssistant, url: str) -> bool:
+def _ours(hass: HomeAssistant, url: str, paths=None) -> bool:
     """True only for resources pointing at this integration's own card module.
 
-    A relative URL on our path is always ours. An absolute URL counts only on
-    one of the host's own addresses (server_host / internal_url / external_url)
-    — a foreign host serving the same path belongs to someone else and must
-    never be touched or deduped against.
+    ``paths`` defaults to every card resource we own (main feed card + AI chat
+    panel); per-path convergence passes a single-element list. A relative URL
+    on our path is always ours. An absolute URL counts only on one of the
+    host's own addresses (server_host / internal_url / external_url) — a
+    foreign host serving the same path belongs to someone else and must never
+    be touched or deduped against.
     """
+    if paths is None:
+        paths = CARD_RESOURCE_PATHS
     parts = urlsplit(url)
-    if parts.path != CARD_RESOURCE_PATH:
+    if parts.path not in paths:
         return False
     if not parts.netloc:
         return True
@@ -183,18 +188,21 @@ def _storage_resources(hass: HomeAssistant):
     return getattr(lovelace, "resources", None) if mode == MODE_STORAGE else None
 
 
-def _card_resource_url() -> str:
+def _card_resource_url(path: str = CARD_RESOURCE_PATH) -> str:
     """Versioned module URL — the ``?v=`` query busts browser caches."""
-    return f"{CARD_RESOURCE_PATH}?v={VERSION}"
+    return f"{path}?v={VERSION}"
 
 
-async def _async_converge_card_resource(hass: HomeAssistant) -> None:
-    """Create or update the Lovelace card resource so the dashboard loads it.
+async def _async_converge_card_resource(
+    hass: HomeAssistant, path: str = CARD_RESOURCE_PATH
+) -> None:
+    """Create or update one Lovelace card resource so the dashboard loads it.
 
-    Converges to exactly one versioned resource: adopts (and dedupes) any
-    existing copy of ours — unversioned, stale-version, or duplicated —
-    updating it in place, and never touches foreign-host resources. Best
-    effort: a failure logs the manual remedy and never breaks setup.
+    Converges to exactly one versioned resource for ``path``: adopts (and
+    dedupes) any existing copy of ours — unversioned, stale-version, or
+    duplicated — updating it in place, and never touches foreign-host
+    resources. Best effort: a failure logs the manual remedy and never breaks
+    setup.
     """
     resources = _storage_resources(hass)
     if resources is None:
@@ -202,14 +210,15 @@ async def _async_converge_card_resource(hass: HomeAssistant) -> None:
             "Card resource registration skipped (Lovelace storage mode "
             "unavailable). Add it manually under Settings > Dashboards > "
             "Resources: %s",
-            CARD_RESOURCE_PATH,
+            path,
         )
         return
-    desired = _card_resource_url()
+    desired = _card_resource_url(path)
     try:
         await resources.async_get_info()
         items = [item for item in resources.async_items()]
-        ours = [item for item in items if _ours(hass, item.get("url") or "")]
+        ours = [item for item in items
+                if _ours(hass, item.get("url") or "", paths=[path])]
         keep = next((item for item in ours if item.get("url") == desired), None)
         if keep is None:
             keep = ours[0] if ours else None
@@ -233,10 +242,16 @@ async def _async_converge_card_resource(hass: HomeAssistant) -> None:
         )
 
 
+async def _async_converge_all_card_resources(hass: HomeAssistant) -> None:
+    """Converge every card resource this integration owns (main + chat panel)."""
+    for path in CARD_RESOURCE_PATHS:
+        await _async_converge_card_resource(hass, path)
+
+
 async def _async_ensure_card_resource(hass: HomeAssistant) -> None:
     """Serialise the startup task and the config-entry repair of the resource."""
     async with hass.data.setdefault(_RESOURCE_LOCK, asyncio.Lock()):
-        await _async_converge_card_resource(hass)
+        await _async_converge_all_card_resources(hass)
 
 
 def _async_schedule_resource_registration(hass: HomeAssistant) -> None:
@@ -261,7 +276,7 @@ def _async_schedule_resource_registration(hass: HomeAssistant) -> None:
             await asyncio.sleep(0.5)
         async with hass.data.setdefault(_RESOURCE_LOCK, asyncio.Lock()):
             if not hass.data.get(_RESOURCE_REMOVED):
-                await _async_converge_card_resource(hass)
+                await _async_converge_all_card_resources(hass)
 
     hass.async_create_task(_ensure_when_ready())
 

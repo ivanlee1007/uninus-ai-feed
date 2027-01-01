@@ -3,7 +3,7 @@
 // v1：非串流（回應經 chat_done 事件一次回來）；session 清單側邊欄＋聊天視圖＋輸入框。
 // 管線：chat_list／chat_create／chat_send WS 指令＋uninus_ai_feed_chat_done 事件。
 const CARD_TAG = "uninus-ai-chat-panel";
-const CARD_VERSION = "0.4.0";
+const CARD_VERSION = "0.4.1";
 const EV_CHAT_DONE = "uninus_ai_feed_chat_done";
 
 class UninusAiChatPanel extends HTMLElement {
