@@ -8,9 +8,9 @@
 | 項目 | 狀態 |
 |---|---|
 | 倉庫 | `ivanlee1007/uninus-ai-feed`、分支 `main` |
-| 最新版本 | **v0.11.0**（commit `78fc99b`、tag `v0.11.0`；多農場綁定選項 B config subentries——見§十補記六） |
+| 最新版本 | **v0.11.1**（commit `c433232`、tag `v0.11.1`；面板新對話農場選擇器——見§十補記七） |
 | 測試 | **168 passed**（測試 venv：HA 2025.12.0／Python 3.13；venv 在 scratch、24h 閒置會清——重建須 `--no-deps`＋lru-dict 1.4.1 替代，見§十） |
-| .224 已裝 | **v0.11.0 已部署並驗證運行中**（⚠ Marketplace 安裝通道故障→改由 File editor ingress 部署，見§十；資源收斂 `?v=0.11.0`、entry `01MB8B3SNCNNVB8QNT60JKY8AZ` loaded、六服務齊全、`supported_subentry_types={farm}`、多農場 E2E 實測通過） |
+| .224 已裝 | **v0.11.1 已部署並驗證運行中**（⚠ Marketplace 安裝通道故障→改由 File editor ingress 部署，見§十；資源收斂 `?v=0.11.1`、entry `01MB8B3SNCNNVB8QNT60JKY8AZ` loaded、六服務齊全、`supported_subentry_types={farm}`、面板選擇器 E2E 實測通過） |
 | .224 add-on | Wolfram hermes v1.3.19 運行正常（8443 `/health` OK、`/v1/health` hermes 1.1.2）；**LLA 已設（`homeassistant_token` 183 字元）、agent 回報閉環實測通過**（見§九） |
 | .222 | **正式站、已凍結**（使用者指示：不要再碰；AI-feed 測試堆疊已遷 .224） |
 | .223 | 已棄用 |
@@ -566,4 +566,9 @@ get_farms 讀真實資料）；REST 服務呼叫回 `[]`（不回 handler dict�
 - **測試**：168 passed（面板為 JS、node --check OK；chat_create farm_id 路徑由 v0.11.0
   resolve_farm／create_chat 單元測試覆蓋）。
 
-**.224 現況**：v0.11.1 部署＋E2E 後補記。
+**.224 現況**：v0.11.1 部署並驗證（資源 ?v=0.11.1、entry loaded、面板提供 selector marker）。面板
+選擇器 E2E 實測通過：建測試農場後面板頁首選擇器渲染（options：未綁定＋農場）；選農場→
+`_newChatFarm`→點「＋ 新對話」→新 session 綁定 `farm_id`（chat_list 實測）；legacy 對話未綁定
+（預期）。測試產物已清理（測試對話刪除、農場 subentry 刪除）。注意：卡片深嵌套 7 層 shadow
+root（home-assistant→…→hui-grid-section），BFS 須穿透最底層；重啟後 initially「載入中...」為
+正常載入狀態。
