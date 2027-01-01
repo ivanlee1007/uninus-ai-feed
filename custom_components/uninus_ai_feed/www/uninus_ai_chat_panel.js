@@ -19,7 +19,7 @@
 // agent 思考期可達 5s＋，空氣泡會被誤判凍結）。
 // v0.10.0：確認模式細化——提議過期膠囊（已過期、無按鈕）、只提議模式副標。
 const CARD_TAG = "uninus-ai-chat-panel";
-const CARD_VERSION = "0.11.2";
+const CARD_VERSION = "0.11.3";
 const EV_CHAT_DONE = "uninus_ai_feed_chat_done";
 const EV_CHAT_CHUNK = "uninus_ai_feed_chat_chunk";
 // 提議狀態膠囊（文字、樣式類名）

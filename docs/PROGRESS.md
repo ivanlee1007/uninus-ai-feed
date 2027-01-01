@@ -588,3 +588,19 @@ root（home-assistant→…→hui-grid-section），BFS 須穿透最底層；重
 - **測試**：168 passed（面板為 JS、node --check OK）。
 
 **.224 現況**：v0.11.2 部署（4 檔 sha256 match、check_config valid、重啟完成；卡片頁尾確認 v0.11.2）。E2E：agent 瀏覽器無法渲染 Lovelace 視圖（環境限制、與 .223 教訓同源——hui-sections-view 缺失、根總覽亦空白，與卡片程式碼無關）→ 視覺驗證交使用者瀏覽器：使用者確認側欄農場 chip 列渲染（全部／🌾驗證農場A／🌾驗證農場B）、點擊收窄 session 清單至該農場、點全部還原。驗證資料（2 農場、2 綁定 session）已清理（sub_after=0、僅剩原有 session）。
+
+### 補記九（v0.11.3「帶入 AI 對話」按鈕修復，2027-01-01）
+
+**Bug**：按「帶入 AI 對話」完全沒反應。實測診斷三問題疊加：
+- start_chat 前置寫入送完整 chat completion 給本地 LLM（實測 18.2 秒、seeded=true），期間按鈕無停用、無變字、無 toast——卡片完全靜默。
+- hermes_webapp_url 未設定（實測空）→ 完成後 window.open 不執行→ Webapp 不開。
+- 儀表板為 http（非安全上下文，實測 isSecureContext=false、navigator.clipboard=undefined）→ 剪貼簿複製失敗（toast 顯示「已備妥」非「已複製」）。
+
+**修復**（feed_card.js，後端零變更）：
+- **即時回饋**：`_chatPending` Set 追蹤 in-flight 項目；按下即停用按鈕＋文字變「⏳ 帶入中…」＋立刻 toast「正在帶入 AI 對話…（前置寫入需十餘秒）」；60s 輪詢重渲染時維持 pending 態；失敗時移除 pending＋還原按鈕。
+- **剪貼簿 http 備援**：新增 `_legacyCopy()`（document.execCommand('copy')＋暫時 textarea）；navigator.clipboard 不可用時自動備援，http 下仍複製得到上下文。
+- **版本**：0.11.3（const/manifest/兩支 JS 同步）。
+
+**測試**：168 passed；node --check OK；繁中閘門 CLEAN。
+
+**.224 現況**：部署處理中——File editor ingress 回 401（ingress token 失效＋session cookie 從自動化設不進、fetchWithAuth 亦 401），改與使用者商量部署通道。Webapp 直開（hermes_webapp_url）待使用者提供網址後另行設定。

@@ -5,7 +5,7 @@
 // （uninus_ai_feed_md.js，dynamic import + 純文字 fallback）、重渲染期間
 // 的焦點/彈窗滾動保存（family 慣例，源自 device-monitor-center v0.8.3/0.8.13）。
 const CARD_TAG = "uninus-ai-feed-card";
-const CARD_VERSION = "0.11.2";
+const CARD_VERSION = "0.11.3";
 const EV = "uninus_ai_feed_event";
 const SEV_LABEL = { critical: "緊急", warning: "警告", info: "資訊" };
 const CAT_LABEL = { irrigation: "灌溉", climate: "環境", device: "設備", pest: "病蟲害", insight: "AI 洞察", system: "系統" };
@@ -31,6 +31,7 @@ class UninusAiFeedCard extends HTMLElement {
     this._confirmAct = null;      // {id, actionId}
     this._executed = new Map();   // `${id}:${actionId}` -> true
     this._chats = new Map();      // id -> session label
+    this._chatPending = new Set(); // start_chat in flight (item id)
     this._replyStatus = new Map();// itemId -> {text, cls}
     this._poll = null;
     this._debounce = null;
@@ -295,6 +296,24 @@ class UninusAiFeedCard extends HTMLElement {
     t.textContent = msg;
     this.shadowRoot.body.appendChild(t);
     setTimeout(() => { t.classList.add("out"); setTimeout(() => t.remove(), 400); }, 3200);
+  }
+
+  // http (non-secure context) fallback: navigator.clipboard is undefined there.
+  _legacyCopy(text) {
+    try {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      ta.setAttribute("readonly", "");
+      ta.style.position = "fixed";
+      ta.style.top = "0";
+      ta.style.left = "0";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.select();
+      const ok = document.execCommand("copy");
+      document.body.removeChild(ta);
+      return ok;
+    } catch (e) { return false; }
   }
 
   // ---------- render ----------
@@ -691,17 +710,32 @@ class UninusAiFeedCard extends HTMLElement {
     chatRow.className = "afc-actions";
     const chat = document.createElement("button");
     chat.className = "afc-btn";
-    chat.textContent = this._chats.has(it.id) ? `💬 繼續對話（${this._chats.get(it.id)}）` : "💬 帶入 AI 對話";
+    if (this._chatPending.has(it.id)) {
+      chat.disabled = true;
+      chat.textContent = "⏳ 帶入中…";
+    } else {
+      chat.textContent = this._chats.has(it.id) ? `💬 繼續對話（${this._chats.get(it.id)}）` : "💬 帶入 AI 對話";
+    }
     chat.addEventListener("click", async () => {
+      if (this._chatPending.has(it.id)) return;
+      this._chatPending.add(it.id);
+      chat.disabled = true;
+      chat.textContent = "⏳ 帶入中…";
+      this._toast("正在帶入 AI 對話…（前置寫入需十餘秒）");
       try {
         const res = await this._hass.callWS({ type: "uninus_ai_feed/start_chat", item_id: it.id, draft: "" });
+        this._chatPending.delete(it.id);
         this._chats.set(it.id, res.session_id);
         let ok = false;
-        try { await navigator.clipboard.writeText(res.context_md || ""); ok = true; } catch (e) { /* non-secure context */ }
+        try { await navigator.clipboard.writeText(res.context_md || ""); ok = true; } catch (e) { ok = this._legacyCopy(res.context_md || ""); }
         if (res.webapp_url) window.open(res.webapp_url, "_blank", "noopener");
         this._toast(`session ${res.session_id}：上下文${ok ? "已複製" : "已備妥"}${res.webapp_url ? "，已開啟 Webapp" : "，請貼入 Hermes 對話"}`);
         this._render();
-      } catch (e) { this._toast("帶入對話失敗：" + (e && e.message ? e.message : e)); }
+      } catch (e) {
+        this._chatPending.delete(it.id);
+        this._toast("帶入對話失敗：" + (e && e.message ? e.message : e));
+        this._render();
+      }
     });
     chatRow.appendChild(chat);
     wrap.appendChild(chatRow);
