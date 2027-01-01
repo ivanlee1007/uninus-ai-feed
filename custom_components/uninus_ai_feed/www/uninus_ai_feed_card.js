@@ -5,7 +5,7 @@
 // （uninus_ai_feed_md.js，dynamic import + 純文字 fallback）、重渲染期間
 // 的焦點/彈窗滾動保存（family 慣例，源自 device-monitor-center v0.8.3/0.8.13）。
 const CARD_TAG = "uninus-ai-feed-card";
-const CARD_VERSION = "0.5.1";
+const CARD_VERSION = "0.6.0";
 const EV = "uninus_ai_feed_event";
 const SEV_LABEL = { critical: "緊急", warning: "警告", info: "資訊" };
 const CAT_LABEL = { irrigation: "灌溉", climate: "環境", device: "設備", pest: "病蟲害", insight: "AI 洞察", system: "系統" };

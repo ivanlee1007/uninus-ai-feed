@@ -2,8 +2,11 @@
 // 設計依據：docs/mockups/ai-chat-panel-v0.1.html 與 docs/DESIGN.md §8 方案 2。
 // v1：非串流（回應經 chat_done 事件一次回來）；session 清單側邊欄＋聊天視圖＋輸入框。
 // 管線：chat_list／chat_create／chat_send WS 指令＋uninus_ai_feed_chat_done 事件。
+// v0.6.0：host 改固定高度（sections 檢視父層 auto 會使 height:100% 失效
+// → 卡片無限長高）；重渲染保留捲動位置／輸入焦點（僅黏底時跟底）；hass 更新去抖；
+// 側欄寬度可拖曳（180–520px、localStorage 持久、雙擊重設、方向鍵微調）。
 const CARD_TAG = "uninus-ai-chat-panel";
-const CARD_VERSION = "0.5.1";
+const CARD_VERSION = "0.6.0";
 const EV_CHAT_DONE = "uninus_ai_feed_chat_done";
 
 class UninusAiChatPanel extends HTMLElement {
@@ -18,6 +21,15 @@ class UninusAiChatPanel extends HTMLElement {
     this._draft = "";            // 目前 session 的輸入框文字
     this._isAdmin = false;       // 管理員才可確認執行提議
     this._poll = null;
+    this._hassT = null;          // hass 更新去抖計時器
+    this._scrollBottom = false;  // 下一次 render 強制捲底（使用者動作觸發）
+    this._dragging = false;      // 側欄拖曳中（阻止整棵重建）
+    this._renderPending = false;
+    this._sidebarW = 260;        // 側欄寬度（px，持久化）
+    try {
+      const w = parseInt(localStorage.getItem("uaf_chat_sidebar_w"), 10);
+      if (w >= 180 && w <= 520) this._sidebarW = w;
+    } catch (e) { /* 私密模式等：用預設寬 */ }
   }
 
   setConfig(config) {
@@ -51,14 +63,24 @@ class UninusAiChatPanel extends HTMLElement {
       this._poll = setInterval(() => {
         if (this.isConnected && myGen === this._subGen) this._refresh();
       }, 60000);
+      this._refresh();
+      return;
     }
-    this._refresh();
+    // 後續 hass 更新：去抖。本面板不讀實體狀態，每次狀態變化都立即整棵
+    // 重渲染只會打斷打字與捲動；400ms 內多次更新合併成一次刷新。
+    if (this._hassT) clearTimeout(this._hassT);
+    this._hassT = setTimeout(() => {
+      this._hassT = null;
+      if (this.isConnected) this._refresh();
+    }, 400);
   }
 
   disconnectedCallback() {
     this._subGen += 1;
     if (this._poll) clearInterval(this._poll);
     this._poll = null;
+    if (this._hassT) clearTimeout(this._hassT);
+    this._hassT = null;
   }
 
   // ---------- data ----------
@@ -118,6 +140,7 @@ class UninusAiChatPanel extends HTMLElement {
     if (!s || !text || !this._hass) return;
     this._draft = "";
     this._pending.add(s.id);
+    this._scrollBottom = true; // 送出後：讓自己的訊息與後續回應留在視野
     try {
       await this._hass.callWS({
         type: "uninus_ai_feed/chat_send", session_id: s.id, message: text,
@@ -132,6 +155,7 @@ class UninusAiChatPanel extends HTMLElement {
   _selectSession(id) {
     this._activeId = id;
     this._draft = "";
+    this._scrollBottom = true; // 換對話→直接看最新訊息
     this._render();
   }
 
@@ -198,6 +222,19 @@ class UninusAiChatPanel extends HTMLElement {
   _render() {
     const root = this.shadowRoot;
     if (!root) return;
+    // 側欄拖曳中：不整棵重建（pointer capture 會遺失），延到拖曳結束再補渲染
+    if (this._dragging) { this._renderPending = true; return; }
+    // 重建前記錄：捲動黏底狀態、側欄捲動位置、輸入框焦點與 caret——
+    // 全取代式重渲染不得偷走使用者的捲動位置或打斷打字。
+    const oldMsgs = root.querySelector(".aichat-messages");
+    const oldSess = root.querySelector(".aichat-sessions");
+    const stick = !oldMsgs ||
+      oldMsgs.scrollHeight - oldMsgs.scrollTop - oldMsgs.clientHeight < 60;
+    const sessTop = oldSess ? oldSess.scrollTop : 0;
+    const act = root.activeElement;
+    const hadFocus = !!(act && act.classList && act.classList.contains("aichat-ta"));
+    const caretS = hadFocus ? act.selectionStart : 0;
+    const caretE = hadFocus ? act.selectionEnd : 0;
     root.textContent = "";
     this._injectStyle();
 
@@ -222,9 +259,16 @@ class UninusAiChatPanel extends HTMLElement {
     const body = document.createElement("div");
     body.className = "aichat-body";
 
-    // 側邊欄：session 清單
+    // 側欄：session 清單
     const sidebar = document.createElement("div");
     sidebar.className = "aichat-sessions";
+    // 寬度：拖曳結果以 inline 優先；窄屏（≤640px）交由 CSS 固定 120px
+    const narrow = !!(window.matchMedia &&
+      window.matchMedia("(max-width:640px)").matches);
+    if (!narrow) {
+      sidebar.style.width = this._sidebarW + "px";
+      sidebar.style.flexBasis = this._sidebarW + "px";
+    }
     if (!this._sessions.length) {
       const empty = document.createElement("div");
       empty.className = "aichat-empty";
@@ -250,6 +294,16 @@ class UninusAiChatPanel extends HTMLElement {
       sidebar.appendChild(item);
     }
     body.appendChild(sidebar);
+
+    // 拖曳分隔：調整側欄寬度（雙擊重設、方向鍵微調、寬度持久化）
+    const resizer = document.createElement("div");
+    resizer.className = "aichat-resizer";
+    resizer.setAttribute("role", "separator");
+    resizer.setAttribute("aria-orientation", "vertical");
+    resizer.setAttribute("aria-label", "拖曳調整側欄寬度");
+    resizer.tabIndex = 0;
+    this._attachResize(resizer, sidebar, body, wrap);
+    body.appendChild(resizer);
 
     // 聊天視圖
     const chat = document.createElement("div");
@@ -322,21 +376,88 @@ class UninusAiChatPanel extends HTMLElement {
     wrap.appendChild(body);
     root.appendChild(wrap);
 
-    // 捲到最底（最新訊息）
+    // 捲動／焦點還原：僅「原本黏底」或「使用者動作（送出／換對話）」才跟底，
+    // 否則保留原捲動位置——歷史閱讀不被新訊息或背景刷新拉走。
     const msgsEl = root.querySelector(".aichat-messages");
-    if (msgsEl) msgsEl.scrollTop = msgsEl.scrollHeight;
+    if (msgsEl && (this._scrollBottom || stick)) {
+      msgsEl.scrollTop = msgsEl.scrollHeight;
+    }
+    this._scrollBottom = false;
+    const newSess = root.querySelector(".aichat-sessions");
+    if (newSess) newSess.scrollTop = sessTop;
+    if (hadFocus) {
+      const ta = root.querySelector(".aichat-ta");
+      if (ta) {
+        ta.focus();
+        try { ta.setSelectionRange(caretS, caretE); } catch (e) { /* ignore */ }
+      }
+    }
+  }
+
+  // ---------- 側欄拖曳 ----------
+  _attachResize(handle, sidebar, body, wrap) {
+    const MIN = 180, MAX = 520, DEF = 260;
+    const clampW = (w) => {
+      // 聊天區至少留 ~320px；視窗過窄時以下限收斂
+      const room = (body.clientWidth || 900) - 320;
+      return Math.max(MIN, Math.min(MAX, w, Math.max(MIN, room)));
+    };
+    const persist = () => {
+      try { localStorage.setItem("uaf_chat_sidebar_w", String(this._sidebarW)); }
+      catch (e) { /* ignore */ }
+    };
+    const apply = (w) => {
+      this._sidebarW = w;
+      sidebar.style.width = w + "px";
+      sidebar.style.flexBasis = w + "px";
+    };
+    let startX = 0, startW = 0;
+    handle.addEventListener("pointerdown", (ev) => {
+      if (ev.pointerType === "mouse" && ev.button !== 0) return;
+      ev.preventDefault();
+      this._dragging = true;
+      startX = ev.clientX;
+      startW = sidebar.getBoundingClientRect().width;
+      try { handle.setPointerCapture(ev.pointerId); } catch (e) { /* ignore */ }
+      handle.classList.add("dragging");
+      wrap.classList.add("resizing");
+    });
+    handle.addEventListener("pointermove", (ev) => {
+      if (!this._dragging) return;
+      apply(clampW(startW + (ev.clientX - startX)));
+    });
+    const finish = () => {
+      if (!this._dragging) return;
+      this._dragging = false;
+      handle.classList.remove("dragging");
+      wrap.classList.remove("resizing");
+      persist();
+      if (this._renderPending) { this._renderPending = false; this._render(); }
+    };
+    handle.addEventListener("pointerup", finish);
+    handle.addEventListener("pointercancel", finish);
+    handle.addEventListener("lostpointercapture", finish);
+    handle.addEventListener("dblclick", () => {
+      apply(DEF);
+      try { localStorage.removeItem("uaf_chat_sidebar_w"); } catch (e) { /* ignore */ }
+    });
+    handle.addEventListener("keydown", (ev) => {
+      if (ev.key === "ArrowLeft") { ev.preventDefault(); apply(clampW(this._sidebarW - 16)); persist(); }
+      else if (ev.key === "ArrowRight") { ev.preventDefault(); apply(clampW(this._sidebarW + 16)); persist(); }
+    });
   }
 
   _injectStyle() {
     if (this.shadowRoot.querySelector("style")) return;
     const st = document.createElement("style");
     st.textContent = `
-:host{display:block;height:100%}
+:host{display:block;height:clamp(480px,72vh,860px)}
 .aichat{--br:rgba(120,140,170,.35);--soft:rgba(120,140,170,.1);
-  display:flex;flex-direction:column;height:100%;min-height:600px;
+  display:flex;flex-direction:column;height:100%;
   background:var(--card-background-color,#fff);color:var(--primary-text-color,#1c2430);
   border-radius:var(--card-border-radius,12px);box-shadow:var(--card-box-shadow,0 2px 8px rgba(0,0,0,.12));
   overflow:hidden;font:13px/1.55 system-ui,-apple-system,"Segoe UI","Noto Sans TC",sans-serif}
+.aichat.resizing{user-select:none;cursor:col-resize}
 .aichat-head{display:flex;align-items:center;justify-content:space-between;gap:10px;
   padding:12px 16px;border-bottom:1px solid var(--br);flex:none}
 .aichat-title{font-size:15px;font-weight:700}
@@ -353,7 +474,18 @@ class UninusAiChatPanel extends HTMLElement {
 .aichat-session-time{font-size:10.5px;opacity:.5;margin-top:3px}
 .aichat-chat{flex:1;display:flex;flex-direction:column;min-width:0}
 .aichat-chat-head{padding:11px 16px;border-bottom:1px solid var(--br);font-size:14px;font-weight:700;flex:none}
-.aichat-messages{flex:1;overflow-y:auto;padding:16px;display:flex;flex-direction:column;gap:12px}
+.aichat-messages{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;
+  padding:16px;display:flex;flex-direction:column;gap:12px}
+.aichat-messages::-webkit-scrollbar,.aichat-sessions::-webkit-scrollbar{width:8px}
+.aichat-messages::-webkit-scrollbar-thumb,.aichat-sessions::-webkit-scrollbar-thumb{
+  background:var(--br);border-radius:4px}
+.aichat-resizer{flex:0 0 6px;cursor:col-resize;touch-action:none;
+  background:transparent;align-self:stretch;position:relative;z-index:2}
+.aichat-resizer::after{content:"";position:absolute;top:0;bottom:0;left:2px;width:2px;
+  background:transparent;border-radius:1px;transition:background .15s}
+.aichat-resizer:hover::after,.aichat-resizer.dragging::after{
+  background:var(--primary-color,#058946);opacity:.55}
+.aichat-resizer:focus-visible{outline:2px solid var(--primary-color,#058946);outline-offset:-2px}
 .aichat-msg{display:flex;max-width:85%}
 .aichat-msg.user{align-self:flex-end}
 .aichat-msg.ai{align-self:flex-start}
@@ -387,7 +519,8 @@ class UninusAiChatPanel extends HTMLElement {
 .aichat-prop-note{font-size:11px;opacity:.6;margin-top:7px}
 .aichat-prop-status{font-size:11.5px;font-weight:600;margin-top:7px;opacity:.8}
 @media (max-width:640px){
-  .aichat-sessions{width:120px;flex:0 0 120px}
+  .aichat-sessions{width:120px!important;flex:0 0 120px!important}
+  .aichat-resizer{display:none}
   .aichat-session-preview,.aichat-session-time{display:none}
 }`;
     this.shadowRoot.appendChild(st);

@@ -1,0 +1,292 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HA「AI 對話」面板 v0.2 設計預覽（視覺升級・待批准）</title>
+<style>
+  :root{
+    --page-bg:#eef0f4; --card-bg:#ffffff; --card-border:rgba(15,23,42,.10);
+    --shadow:0 1px 2px rgba(15,23,42,.10), 0 6px 16px rgba(15,23,42,.08);
+    --text:#1c1e21; --text-2:#5b6370; --text-3:#667085;
+    --divider:#e6e8ec; --chip-bg:#f1f3f6; --chip-bg-hover:#e6eaf0; --surface-2:#f7f8fa;
+    --accent:#3d7a46; --accent-2:#5d9c66;
+    --crit:#c62828; --crit-bg:#fdecea; --crit-br:#f0b4ae;
+    --warn:#e65100; --warn-bg:#fff4e5; --warn-br:#f5cf9a;
+    --info:#0277bd; --info-bg:#e8f2fb; --info-br:#aed3f0;
+    --ok:#2e7d32;
+    --user-bubble:#3d7a46; --user-bubble-text:#ffffff;
+    --ai-bubble:#f1f3f6; --ai-bubble-text:#1c1e21;
+  }
+  body[data-theme="dark"]{
+    --page-bg:#111318; --card-bg:#1b1e24; --card-border:rgba(255,255,255,.09);
+    --shadow:0 1px 2px rgba(0,0,0,.5), 0 8px 20px rgba(0,0,0,.35);
+    --text:#e8eaed; --text-2:#a7aeb9; --text-3:#98a0ae;
+    --divider:#2a2e37; --chip-bg:#252932; --chip-bg-hover:#2f343e; --surface-2:#22262e;
+    --accent:#7cb342; --accent-2:#9ccc65;
+    --crit:#ef5350; --crit-bg:rgba(239,83,80,.14); --crit-br:rgba(239,83,80,.40);
+    --warn:#ffb74d; --warn-bg:rgba(255,167,38,.12); --warn-br:rgba(255,167,38,.35);
+    --info:#4fc3f7; --info-bg:rgba(79,195,247,.12); --info-br:rgba(79,195,247,.40);
+    --ok:#81c784;
+    --user-bubble:#4a7a52; --user-bubble-text:#ffffff;
+    --ai-bubble:#252932; --ai-bubble-text:#e8eaed;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0}
+  body{background:var(--page-bg);color:var(--text);
+    font:13px/1.55 "Noto Sans TC","PingFang TC","Microsoft JhengHei",system-ui,sans-serif;
+    -webkit-font-smoothing:antialiased}
+  button{font:inherit;color:inherit;cursor:pointer}
+
+  .page-head{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;padding:22px 26px 6px}
+  .page-head h1{margin:0;font-size:18px;font-weight:700;letter-spacing:.2px}
+  .page-head .note{margin:4px 0 0;font-size:12.5px;color:var(--text-2);max-width:78ch}
+  .proto-tag{display:inline-block;margin-left:8px;padding:1px 8px;border-radius:999px;font-size:11px;font-weight:600;
+    color:var(--warn);background:var(--warn-bg);border:1px solid var(--warn-br);vertical-align:2px;white-space:nowrap}
+  #themeToggle{border:1px solid var(--card-border);background:var(--card-bg);border-radius:999px;
+    padding:7px 14px;font-size:12.5px;box-shadow:var(--shadow);white-space:nowrap}
+  #themeToggle:hover{background:var(--chip-bg)}
+
+  .stage{padding:14px 26px 6px}
+  .stage h2{margin:0 0 10px;font-size:12px;font-weight:600;color:var(--text-2)}
+
+  /* ============ 面板本體（固定高度＋內部捲動＋可拖曳側欄） ============ */
+  .panel{display:flex;flex-direction:column;height:640px;max-width:1080px;margin:0 auto;
+    background:var(--card-bg);border:1px solid var(--card-border);border-radius:14px;
+    box-shadow:var(--shadow);overflow:hidden;position:relative}
+
+  /* ① 頁首：圖示＋標題＋狀態副標 */
+  .p-head{display:flex;align-items:center;gap:10px;padding:10px 16px;border-bottom:1px solid var(--divider);flex:none}
+  .p-logo{width:32px;height:32px;border-radius:10px;background:var(--accent);color:#fff;
+    display:flex;align-items:center;justify-content:center;font-size:16px;flex:none}
+  .p-head .t{display:flex;flex-direction:column;gap:1px;min-width:0}
+  .p-head .t b{font-size:14.5px}
+  .p-head .t span{font-size:11px;color:var(--text-2);display:flex;align-items:center;gap:5px}
+  .dot{width:7px;height:7px;border-radius:50%;background:var(--ok);display:inline-block;flex:none}
+  .p-head .spacer{flex:1}
+  .p-new{border:1px solid var(--accent);background:var(--accent);color:#fff;border-radius:999px;
+    padding:7px 15px;font-size:12.5px;font-weight:600}
+  .p-new:hover{opacity:.9}
+
+  .p-body{display:flex;flex:1;min-height:0}
+
+  /* 側欄（session 清單） */
+  .p-sessions{width:260px;flex:0 0 260px;border-right:1px solid var(--divider);
+    overflow-y:auto;background:var(--surface-2);padding:6px}
+  .p-sessions::-webkit-scrollbar,.p-msgs::-webkit-scrollbar{width:8px}
+  .p-sessions::-webkit-scrollbar-thumb,.p-msgs::-webkit-scrollbar-thumb{background:var(--divider);border-radius:4px}
+  .s-item{padding:9px 11px;border-radius:10px;cursor:pointer;margin-bottom:2px;position:relative}
+  .s-item:hover{background:var(--chip-bg)}
+  .s-item.active{background:var(--card-bg);box-shadow:inset 3px 0 0 var(--accent),0 1px 3px rgba(15,23,42,.08)}
+  .s-item b{display:block;font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .s-item .prev{font-size:11px;color:var(--text-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px}
+  .s-item .when{font-size:10.5px;color:var(--text-3);margin-top:3px}
+
+  /* ⑧ 拖曳分隔（v0.6.0 已實作；mockup 以虛線示意位置） */
+  .resizer{flex:0 0 6px;cursor:col-resize;position:relative;align-self:stretch}
+  .resizer::after{content:"";position:absolute;top:0;bottom:0;left:2px;width:2px;border-radius:1px;
+    background:transparent;transition:background .15s}
+  .resizer:hover::after{background:var(--accent);opacity:.55}
+
+  /* 聊天區 */
+  .p-chat{flex:1;display:flex;flex-direction:column;min-width:0}
+  .p-chat-head{padding:9px 16px;border-bottom:1px solid var(--divider);flex:none;
+    display:flex;align-items:baseline;gap:8px}
+  .p-chat-head b{font-size:13.5px}
+  .p-chat-head span{font-size:11px;color:var(--text-3)}
+  .p-msgs{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;
+    padding:16px;display:flex;flex-direction:column;gap:14px}
+
+  /* ② 訊息：頭像＋氣泡＋時間戳 */
+  .msg{display:flex;gap:9px;max-width:82%}
+  .msg.user{align-self:flex-end;flex-direction:row-reverse}
+  .avatar{width:28px;height:28px;border-radius:50%;flex:none;display:flex;align-items:center;
+    justify-content:center;font-size:13px;margin-top:2px}
+  .msg.user .avatar{background:var(--accent);color:#fff}
+  .msg.ai .avatar{background:var(--chip-bg);border:1px solid var(--divider)}
+  .bubble-wrap{display:flex;flex-direction:column;gap:3px;min-width:0}
+  .msg.user .bubble-wrap{align-items:flex-end}
+  .bubble{border-radius:14px;padding:9px 13px;font-size:12.5px;line-height:1.6;
+    white-space:pre-wrap;word-break:break-word}
+  .msg.user .bubble{background:var(--user-bubble);color:var(--user-bubble-text);border-bottom-right-radius:5px}
+  .msg.ai .bubble{background:var(--ai-bubble);color:var(--ai-bubble-text);border-bottom-left-radius:5px;
+    border:1px solid var(--divider)}
+  .stamp{font-size:10px;color:var(--text-3)}
+
+  /* ③ 思考中：動態點 */
+  .typing{display:inline-flex;gap:4px;align-items:center;padding:11px 14px}
+  .typing i{width:6px;height:6px;border-radius:50%;background:var(--text-3);animation:blink 1.2s infinite}
+  .typing i:nth-child(2){animation-delay:.2s}
+  .typing i:nth-child(3){animation-delay:.4s}
+  @keyframes blink{0%,60%,100%{opacity:.25}30%{opacity:1}}
+  .typing-label{font-size:11px;color:var(--text-2);margin-left:6px}
+
+  /* ④ 提議卡：狀態膠囊＋大按鈕 */
+  .prop{align-self:stretch;border:1px solid var(--divider);border-left:3px solid var(--warn);
+    border-radius:12px;padding:11px 13px;background:var(--card-bg);box-shadow:0 1px 2px rgba(15,23,42,.06);
+    max-width:100%}
+  .prop.st-executed{border-left-color:var(--ok)}
+  .prop.st-rejected,.prop.st-failed{border-left-color:var(--text-3);opacity:.8}
+  .prop-top{display:flex;align-items:center;gap:8px}
+  .prop-top .ico{font-size:13px}
+  .prop-top b{font-size:11px;font-weight:700;letter-spacing:.3px;color:var(--text-2)}
+  .chip{margin-left:auto;font-size:10.5px;font-weight:700;border-radius:999px;padding:2px 9px;white-space:nowrap}
+  .chip.pending{color:var(--warn);background:var(--warn-bg);border:1px solid var(--warn-br)}
+  .chip.executed{color:var(--ok);background:rgba(46,125,50,.10);border:1px solid rgba(46,125,50,.35)}
+  .chip.rejected,.chip.failed{color:var(--text-2);background:var(--chip-bg);border:1px solid var(--divider)}
+  .prop-label{font-size:13px;font-weight:600;margin-top:6px}
+  .prop-detail{font-size:11.5px;color:var(--text-2);margin-top:3px;word-break:break-word}
+  .prop-detail code{font-family:ui-monospace,Consolas,monospace;font-size:11px;
+    background:var(--chip-bg);border-radius:5px;padding:1px 5px}
+  .prop-btns{display:flex;gap:9px;margin-top:11px}
+  .prop-ok{border:1px solid var(--accent);background:var(--accent);color:#fff;border-radius:10px;
+    padding:10px 20px;font-size:12.5px;font-weight:700;min-height:44px}
+  .prop-ok:hover{opacity:.9}
+  .prop-no{border:1px solid var(--divider);background:var(--card-bg);color:var(--text);border-radius:10px;
+    padding:10px 20px;font-size:12.5px;min-height:44px}
+  .prop-no:hover{background:var(--chip-bg)}
+  .prop-status{display:flex;align-items:center;gap:6px;margin-top:10px;font-size:11.5px;font-weight:600;color:var(--text-2)}
+
+  /* ⑤ 輸入區 */
+  .composer{display:flex;gap:9px;align-items:flex-end;border-top:1px solid var(--divider);
+    padding:11px 16px;flex:none;background:var(--card-bg)}
+  .composer textarea{flex:1;resize:none;border:1px solid var(--divider);background:var(--surface-2);
+    color:inherit;border-radius:12px;padding:10px 13px;font:inherit;font-size:12.5px;min-height:44px;max-height:120px}
+  .composer textarea:focus{outline:none;border-color:var(--accent);background:var(--card-bg)}
+  .send{border:1px solid var(--accent);background:var(--accent);color:#fff;border-radius:11px;
+    padding:10px 18px;font-size:12.5px;font-weight:700;min-height:44px;display:flex;align-items:center;gap:6px}
+  .send:hover{opacity:.9}
+
+  /* 標注徽章 */
+  .badge{position:absolute;z-index:5;width:20px;height:20px;border-radius:50%;background:var(--info);
+    color:#fff;font-size:11px;font-weight:700;display:flex;align-items:center;justify-content:center;
+    box-shadow:0 1px 4px rgba(2,119,189,.5)}
+
+  /* 變更清單 */
+  .changes{max-width:1080px;margin:18px auto 30px;padding:0 26px}
+  .changes h2{font-size:13px;margin:0 0 10px}
+  .changes ol{margin:0;padding-left:22px;display:grid;gap:7px;font-size:12.5px;color:var(--text-2)}
+  .changes li b{color:var(--text)}
+  .changes .done{color:var(--ok);font-weight:700}
+  .changes .new{color:var(--info);font-weight:700}
+</style>
+</head>
+<body data-theme="light">
+<div class="page-head">
+  <div>
+    <h1>HA「AI 對話」面板 v0.2<span class="proto-tag">設計預覽・待批准</span></h1>
+    <p class="note">針對「介面太陽春＋訊息無法捲動＋側欄寬度固定」三項回饋。結構修正（固定高度、內部捲動、
+    拖曳側欄、捲動位置保留）已於 v0.6.0 實作；本圖為<strong>視覺升級提案</strong>——核准後才進 production 程式碼。
+    色票沿用現有 UNiNUS 卡片語系（決策 A），觸控目標 ≥44px（決策 F）。</p>
+  </div>
+  <button id="themeToggle" onclick="const b=document.body;b.dataset.theme=b.dataset.theme==='light'?'dark':'light';this.textContent=b.dataset.theme==='light'?'🌙 深色':'☀️ 淺色'">🌙 深色</button>
+</div>
+
+<div class="stage">
+  <h2>面板預覽（固定高度 640px、訊息區內部捲動）</h2>
+  <div class="panel">
+    <div class="badge" style="top:14px;left:200px" title="頁首升級">1</div>
+    <div class="p-head">
+      <div class="p-logo">🌿</div>
+      <div class="t">
+        <b>AI 對話</b>
+        <span><i class="dot"></i>已連線・3 個對話</span>
+      </div>
+      <div class="spacer"></div>
+      <button class="p-new">＋ 新對話</button>
+    </div>
+    <div class="p-body">
+      <div class="p-sessions">
+        <div class="s-item active">
+          <b>農場診斷對話</b>
+          <div class="prev">agent：閉環驗證成功，已寫入 feed…</div>
+          <div class="when">5 分鐘前</div>
+        </div>
+        <div class="s-item">
+          <b>灌溉時間請益</b>
+          <div class="prev">user：Z2 區今晚要澆多久？</div>
+          <div class="when">2 小時前</div>
+        </div>
+        <div class="s-item">
+          <b>新對話</b>
+          <div class="prev">（還沒有訊息）</div>
+          <div class="when">昨天</div>
+        </div>
+      </div>
+      <div class="resizer" title="拖曳調整側欄寬度（雙擊重設）"></div>
+      <div class="badge" style="top:300px;left:270px" title="拖曳分隔">8</div>
+      <div class="p-chat">
+        <div class="p-chat-head"><b>農場診斷對話</b><span>12 則訊息</span></div>
+        <div class="p-msgs">
+          <div class="msg user">
+            <div class="avatar">我</div>
+            <div class="bubble-wrap">
+              <div class="bubble">Z2 區的土壤濕度 最近都偏低，幫我看看什麼情況。</div>
+              <div class="stamp">14:32</div>
+            </div>
+          </div>
+          <div class="msg ai">
+            <div class="avatar">🌿</div>
+            <div class="bubble-wrap">
+              <div class="bubble">我查了 Z2 區的感測器：目前濕度 23%，低於目標帶（30–45%）。
+建議今晚灌溉時間從 900 秒拉到 1200 秒，並確認幫浦壓力正常。</div>
+              <div class="stamp">14:32</div>
+            </div>
+          </div>
+          <div class="msg user">
+            <div class="avatar">我</div>
+            <div class="bubble-wrap">
+              <div class="bubble">好，直接幫我把 Z2 的灌溉時間改成 1200 秒。</div>
+              <div class="stamp">14:35</div>
+            </div>
+          </div>
+          <div class="prop">
+            <div class="badge" style="top:-9px;left:-9px" title="提議卡升級">4</div>
+            <div class="prop-top"><span class="ico">⚡</span><b>設備操作提議</b><span class="chip pending">待確認</span></div>
+            <div class="prop-label">修改 Z2 區灌溉時間為 1200 秒</div>
+            <div class="prop-detail"><code>input_number.set_value</code> → <code>input_number.irrigation_time_z2</code>（1200）</div>
+            <div class="prop-btns">
+              <button class="prop-ok">確認執行</button>
+              <button class="prop-no">拒絕</button>
+            </div>
+          </div>
+          <div class="prop st-executed">
+            <div class="prop-top"><span class="ico">⚡</span><b>設備操作提議</b><span class="chip executed">✓ 已執行</span></div>
+            <div class="prop-label">開啟除濕機</div>
+            <div class="prop-detail"><code>switch.turn_on</code> → <code>switch.dehumidifier</code></div>
+            <div class="prop-status">由 admin 於 13:58 確認</div>
+          </div>
+          <div class="msg ai">
+            <div class="avatar">🌿</div>
+            <div class="bubble-wrap">
+              <div class="bubble typing"><i></i><i></i><i></i><span class="typing-label">農場助理正在思考…</span></div>
+            </div>
+          </div>
+        </div>
+        <div class="composer">
+          <div class="badge" style="bottom:52px;right:96px" title="輸入區升級">5</div>
+          <textarea placeholder="輸入訊息…（Enter 送出、Shift+Enter 換行）"></textarea>
+          <button class="send">➤ 送出</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="changes">
+  <h2>變更清單（對照徽章編號）</h2>
+  <ol>
+    <li><span class="new">新增</span>　<b>頁首</b>：品牌圖示＋標題＋狀態副標（連線指示點、對話數）。</li>
+    <li><span class="new">新增</span>　<b>訊息氣泡</b>：角色頭像（我／🌿）、時間戳、AI 氣泡加細邊框。</li>
+    <li><span class="new">新增</span>　<b>思考中指示</b>：斜體文字改動態三段點＋標籤。</li>
+    <li><span class="new">新增</span>　<b>提議卡</b>：狀態改彩色膠囊（待確認／已執行／已拒絕／失敗）、
+      服務與實體用等寬碼框、按鈕加大至 ≥44px 觸控（決策 F）、已結案卡顯示處理人與時間。</li>
+    <li><span class="new">新增</span>　<b>輸入區</b>：送出按鈕加圖示、最小高度 44px、聚焦時背景提亮。</li>
+    <li><span class="new">新增</span>　<b>session 清單</b>：相對時間（5 分鐘前／昨天）、卡片化選取態、hover 底色。</li>
+    <li><span class="done">已作</span>　<b>捲軸</b>：細版主題化捲軸（訊息區＋側欄）。</li>
+    <li><span class="done">已作</span>　<b>結構修正（v0.6.0）</b>：面板固定高度（clamp 480–860px）、訊息區內部捲動、
+      重渲染保留捲動位置與輸入焦點、側欄寬度可拖曳（180–520px、持久化、雙擊重設、方向鍵微調）。</li>
+  </ol>
+</div>
+</body>
+</html>
