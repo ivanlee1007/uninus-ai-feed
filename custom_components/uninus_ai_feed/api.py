@@ -24,6 +24,8 @@ from homeassistant.util import dt as dt_util
 
 from .const import (
     DOMAIN,
+    EVENT_CHAT_CHUNK,
+    EVENT_CHAT_DONE,
     WS_CHAT_CREATE,
     WS_CHAT_DELETE,
     WS_CHAT_LIST,
@@ -45,6 +47,7 @@ from .runtime import (
     get_options,
     get_store,
     hermes_chat,
+    hermes_chat_stream,
     hermes_post,
 )
 from .validation import extract_proposals, service_allowed
@@ -309,8 +312,11 @@ def async_setup(hass: HomeAssistant) -> None:
     async def ws_chat_send(hass: Any, connection: Any, msg: dict) -> None:
         """送聊天訊息：先寫入歷史，再背景跑 agent 回合（完整歷史＋session 複用）。
 
-        回應透過 uninus_ai_feed_chat_done 事件通知前端（v1 非串流；之後可升級
-        SSE 逐塊）。背景任務不阻塞 WS 指令（agent 回合可能十幾到幾十秒）。
+        回應透過 uninus_ai_feed_chat_done 事件通知前端；v0.9.0 起串流：
+        增量文字另經 uninus_ai_feed_chat_chunk 事件（累計值、節流）即時
+        渲染，chat_done 仍為權威結案（整棵刷新＋持久化）。端點不支援
+        串流時 hermes_chat_stream 自動後備為完整讀取。背景任務不阻塞
+        WS 指令（agent 回合可能十幾到幾十秒）。
         """
         store = get_store(hass)
         chat = store.get_chat(msg["session_id"])
@@ -329,7 +335,14 @@ def async_setup(hass: HomeAssistant) -> None:
             for m in chat.get("messages") or []:
                 messages.append({"role": m.get("role"),
                                  "content": m.get("content", "")})
-            ok, content = await hermes_chat(hass, chat["id"], messages)
+
+            async def _emit(text: str) -> None:
+                # 串流累計值→事件（面板增量渲染；遺漏免疫——chat_done 結案刷新）
+                hass.bus.async_fire(EVENT_CHAT_CHUNK, {
+                    "session_id": chat["id"], "text": text,
+                })
+
+            ok, content = await hermes_chat_stream(hass, chat["id"], messages, _emit)
             n_props = 0
             if ok:
                 proposals, cleaned = extract_proposals(content)
@@ -343,7 +356,7 @@ def async_setup(hass: HomeAssistant) -> None:
                 content = f"（agent 回應失敗：{content[:160]}）"
             store.add_chat_message(chat["id"], "assistant", content)
             await store.async_save()
-            hass.bus.async_fire("uninus_ai_feed_chat_done", {
+            hass.bus.async_fire(EVENT_CHAT_DONE, {
                 "session_id": chat["id"], "ok": ok, "content": content,
                 "proposals": n_props,
             })

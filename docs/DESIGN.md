@@ -265,6 +265,16 @@ update_count+1、重設 expires_at）而不是新增訊息；前端以 id+update
   **仍列 P2 延期**：HA 內建 AI 對話面板（方案 2，需先過設計預覽門）、確認模式細化（待使用者明示）、
   Webapp deep link（機制已查明：一次性 launch ticket＋`/webapp/launch#fragment`，見 §15；
   實作待 add-on 部署後實機確認）、多農場/多作物綁定（結構變更）。
+- **P2 收尾＋串流（2027-01-01，v0.8.0／v0.9.0）**：chat session 刪除（`chat_delete` WS
+  指令＋面板兩段式內聯確認）；SSE 串流對話（`hermes_chat_stream`＋`chat_chunk` 事件＋
+  面板增量渲染，端點不支援時自動後備完整讀取）。**Webapp deep link 調查結案**——原始碼
+  級確認（hermes_cli/web_routers/webapp.py）：launch ticket 僅在程序內簽發（CLI 開瀏覽器
+  經 argv 帶入）、無外部 HTTP 簽發端點；window-ticket 簽發雖需 Bearer 但兌現
+  （/webapp/window-session）要求同源 Origin、launch ticket 另限「server 使用者擁有之
+  連線」；credentials 只經 sessionStorage 進瀏覽器、明確不進 URL——整合端無從構成可
+  分享之 session deep link。§8 方案 1 後備已實作（feed 卡「帶入 AI 對話／繼續對話
+  （session-xxxx）」＋複製上下文＋開啟 Webapp）。**仍列 P2 延期**：確認模式細化（待
+  使用者明示）、多農場/多作物綁定（結構變更，待使用者決定）。
 - **P3（v2 願景）**：UNiNUS Notification Hub 統一層。
 
 ## 13. 驗證計畫（.223，僅此環境）
@@ -310,7 +320,13 @@ update_count+1、重設 expires_at）而不是新增訊息；前端以 id+update
 - ~~body_md 以純文字呈現~~ v0.2.0 已渲染 Markdown 安全子集（區塊：圍欄代碼/標題/清單/引用/
   分隔線/段落；行內：粗體/斜體/刪除線/行內碼/http(s) 連結/跳脫字元；無表格、無圖片、
   無裸網址自動連結、無底線斜體——避免破壞 entity id 文字；超出子集為純文字）。
-- Webapp deep link（直接指定 session）格式待實機確認。
+- ~~Webapp deep link（直接指定 session）格式待實機確認~~ v0.9.0 調查結案（原始碼級，
+  hermes_cli/web_routers/webapp.py）：launch ticket 僅程序內簽發（`mint_launch_ticket`
+  給 CLI 開瀏覽器經 argv 帶入）、無外部 HTTP 簽發端點；window-ticket 簽發（Bearer 可
+  呼叫）但兌現要求同源 Origin、launch ticket 另限 server 使用者連線；credentials 只經
+  sessionStorage 進瀏覽器（註解明示 never into a URL）。**結論：整合端無從構成可分享
+  之 session deep link**——維持 §8 方案 1 後備（agent 開場認領＋卡片顯示 session 編號＋
+  複製上下文＋開啟 Webapp origin），已實作。
 - ~~Lovelace resource 自動註冊未做~~ v0.2.0 已做（僅 storage mode；YAML mode 跳過並記警告，
   手動方式保留為 fallback；收斂語意見 README「卡片」節）。
 - ~~rate limit~~ v0.2.0 已做（寫入路徑滑動視窗）；多農場綁定／確認模式細化仍列 P2 延期。

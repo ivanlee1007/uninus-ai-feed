@@ -5,6 +5,7 @@ Kept separate from __init__/api so both can import without cycles.
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 from typing import Any, Optional
 
@@ -249,6 +250,122 @@ async def hermes_chat(hass: HomeAssistant, session_id: Optional[str],
                     return False, "回應缺少 choices"
                 msg = choices[0].get("message") or {}
                 return True, str(msg.get("content") or "")
+    except Exception as exc:  # noqa: BLE001
+        return False, f"{type(exc).__name__}: {exc}"
+
+
+# --- SSE 串流（v0.9.0）----------------------------------------------------
+
+def sse_is_done(line: str) -> bool:
+    """SSE 終止行：`data: [DONE]`（OpenAI 相容慣例）。"""
+    return line.strip() == "data: [DONE]"
+
+
+def sse_delta(line: str) -> Optional[str]:
+    """解析一行 SSE → 增量文字；非 data 行／壞 JSON 回 None（忽略）。
+
+    約定：每個 data 行一個 JSON 物件（OpenAI 串流格式），增量在
+    choices[0].delta.content；無 content 欄位（role 行等）回空字串
+    （合法增量、非錯誤）。
+    """
+    s = line.strip()
+    if not s.startswith("data:"):
+        return None
+    payload = s[5:].strip()
+    if not payload or payload == "[DONE]":
+        return None
+    try:
+        data = json.loads(payload)
+    except ValueError:
+        return None
+    choices = data.get("choices") or []
+    if not choices:
+        return None
+    delta = choices[0].get("delta") or {}
+    content = delta.get("content")
+    return str(content) if content else ""
+
+
+async def hermes_chat_stream(hass: HomeAssistant, session_id: Optional[str],
+                             messages: list[dict],
+                             on_text) -> tuple[bool, str]:
+    """hermes_chat ＋ SSE 串流（v0.9.0）：stream:true、增量經 on_text 回報。
+
+    on_text 收到**累計**文字（非單塊增量）——前端直接取代氣泡內容，
+    遺漏事件免疫。內部節流（~8 次/秒），串流結束必送最終累計值。
+
+    後備：端點回非 event-stream（不支援串流）時改讀完整 JSON、以全文
+    呼叫一次 on_text——呼叫端邏輯不變。回傳 (ok, full_text)，與
+    hermes_chat 一致。
+    """
+    opts = get_options(hass)
+    base = str(opts.get("hermes_base_url") or "").strip().rstrip("/")
+    if not base:
+        return False, "未設定 hermes_base_url"
+    url = base + "/v1/chat/completions"
+    headers = {"Content-Type": "application/json"}
+    key = str(opts.get("hermes_api_key") or "").strip()
+    if key:
+        headers["Authorization"] = "Bearer " + key
+    if session_id:
+        headers["X-Hermes-Session-Id"] = session_id
+    payload = {
+        "model": str(opts.get("hermes_model") or "local"),
+        "messages": messages,
+        "stream": True,
+    }
+    try:
+        import aiohttp
+
+        timeout = aiohttp.ClientTimeout(total=CHAT_TIMEOUT_SEC)
+        ssl = False if opts.get("hermes_verify_ssl") is False else None
+        async with aiohttp.ClientSession(timeout=timeout) as sess:
+            async with sess.post(url, json=payload, headers=headers,
+                                 ssl=ssl) as resp:
+                if resp.status != 200:
+                    body = (await resp.text())[:200]
+                    return False, f"HTTP {resp.status}: {body}"
+                ctype = (resp.headers.get("Content-Type") or "").lower()
+                if "text/event-stream" not in ctype:
+                    # 後備：端點不支援串流 → 完整 JSON（與 hermes_chat 同路）
+                    data = await resp.json(content_type=None)
+                    choices = data.get("choices") or []
+                    if not choices:
+                        return False, "回應缺少 choices"
+                    msg = choices[0].get("message") or {}
+                    full = str(msg.get("content") or "")
+                    if full:
+                        await on_text(full)
+                    return (True, full) if full else (False, "回應內容為空")
+                # SSE 串流：手動切行（iter_any 給的是位元組塊、非行）
+                parts: list[str] = []
+                last_emit = 0.0
+                buf = b""
+                done = False
+                loop = asyncio.get_running_loop()
+                async for chunk in resp.content.iter_any():
+                    buf += chunk
+                    while b"\n" in buf:
+                        raw, buf = buf.split(b"\n", 1)
+                        line = raw.decode("utf-8", "replace").strip()
+                        if sse_is_done(line):
+                            done = True
+                            break
+                        delta = sse_delta(line)
+                        if delta is None:
+                            continue
+                        parts.append(delta)
+                        now = loop.time()
+                        if now - last_emit >= 0.12:
+                            last_emit = now
+                            await on_text("".join(parts))
+                    if done:
+                        break
+                full = "".join(parts)
+                await on_text(full)  # 最終累計值（前端取代式、冪等）
+                if not full:
+                    return False, "串流回應為空"
+                return True, full
     except Exception as exc:  # noqa: BLE001
         return False, f"{type(exc).__name__}: {exc}"
 

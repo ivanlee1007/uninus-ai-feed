@@ -13,9 +13,12 @@
 // 到輪詢週期；hass 到達前副標顯示「載入中…」而非「離線」。
 // v0.8.0：session 刪除（管理員限定）——兩段式內聯確認（✕→確認刪除／取消），
 // 走 chat_delete WS 指令；刪除當前 session 後回到空狀態由 _refresh 重選。
+// v0.9.0：SSE 串流——chat_chunk 事件（累計值、節流）增量渲染氣泡；chat_done
+// 仍為權威結案（整棵刷新＋持久化）；串流氣泡跟底僅在已黏底時（不拉走歷史閱讀）。
 const CARD_TAG = "uninus-ai-chat-panel";
-const CARD_VERSION = "0.8.0";
+const CARD_VERSION = "0.9.0";
 const EV_CHAT_DONE = "uninus_ai_feed_chat_done";
+const EV_CHAT_CHUNK = "uninus_ai_feed_chat_chunk";
 // 提議狀態膠囊（文字、樣式類名）
 const PROP_CHIP = {
   pending: ["待確認", "pending"],
@@ -76,6 +79,10 @@ class UninusAiChatPanel extends HTMLElement {
         if (myGen !== this._subGen || !this.isConnected) return;
         this._onChatDone(ev);
       }, EV_CHAT_DONE);
+      hass.connection.subscribeEvents((ev) => {
+        if (myGen !== this._subGen || !this.isConnected) return;
+        this._onChatChunk(ev);
+      }, EV_CHAT_CHUNK);
       this._poll = setInterval(() => {
         if (this.isConnected && myGen === this._subGen) this._refresh();
       }, 60000);
@@ -158,6 +165,37 @@ class UninusAiChatPanel extends HTMLElement {
   _onChatDone(_ev) {
     // 任何 session 收到回應都重載清單（帶回新的 assistant 訊息）
     this._refresh();
+  }
+
+  // v0.9.0：串流累計文字——增量渲染（只處理目前 session；chat_done 仍為權威
+  // 結案：整棵刷新＋持久化，串流 bubble 為過渡態）
+  _onChatChunk(_ev) {
+    const d = _ev && _ev.data;
+    if (!d || d.session_id !== this._activeId) return;
+    const root = this.shadowRoot;
+    const msgs = root && root.querySelector(".aichat-messages");
+    if (!msgs) return;
+    let row = msgs.querySelector(".aichat-msg.ai.streaming");
+    if (!row) {
+      // 首塊到達：移除思考 bubble、建串流 bubble
+      const think = msgs.querySelector(".aichat-bubble.typing");
+      if (think && think.parentElement) think.parentElement.remove();
+      row = document.createElement("div");
+      row.className = "aichat-msg ai streaming";
+      const ava = document.createElement("div");
+      ava.className = "aichat-ava";
+      ava.textContent = "🌿";
+      const bubble = document.createElement("div");
+      bubble.className = "aichat-bubble";
+      row.appendChild(ava);
+      row.appendChild(bubble);
+      msgs.appendChild(row);
+    }
+    const bubble = row.querySelector(".aichat-bubble");
+    if (bubble) bubble.textContent = d.text;  // textContent — XSS-safe
+    // 跟底：僅在已黏底或使用者動作時（不拉走歷史閱讀）
+    const stick = msgs.scrollHeight - msgs.scrollTop - msgs.clientHeight < 60;
+    if (stick || this._scrollBottom) msgs.scrollTop = msgs.scrollHeight;
   }
 
   _activeSession() {

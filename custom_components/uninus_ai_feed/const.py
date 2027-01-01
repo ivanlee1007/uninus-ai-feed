@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 DOMAIN = "uninus_ai_feed"
-VERSION = "0.8.0"
+VERSION = "0.9.0"
 
 # --- platforms / static assets ---
 STATIC_URL_PATH = "/uninus_ai_feed"
@@ -40,6 +40,8 @@ WS_CHAT_DELETE = "uninus_ai_feed/chat_delete"
 # --- events ---
 EVENT_ITEM = "uninus_ai_feed_event"          # op + item summary (module/card refresh)
 EVENT_REQUEST = "uninus_ai_feed_request"     # request status changes
+EVENT_CHAT_DONE = "uninus_ai_feed_chat_done"    # chat 回應完成（面板整棵刷新）
+EVENT_CHAT_CHUNK = "uninus_ai_feed_chat_chunk"  # chat 串流累計文字（v0.9.0；面板增量渲染）
 
 # --- storage ---
 STORAGE_KEY = f"{DOMAIN}_feed"

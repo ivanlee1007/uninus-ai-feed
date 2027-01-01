@@ -89,5 +89,32 @@ class TestChatDeleteContract(unittest.TestCase):
         )
 
 
+QUOTED_EVENT_RE = re.compile(r"\"(uninus_ai_feed_[a-z_]+)\"")
+
+
+class TestEventLiteralContract(unittest.TestCase):
+    """v0.9.0：前端 JS 的引號事件名字面值必須存在於後端 EVENT_* 常數。
+
+    只比對引號字面值——模組檔名（uninus_ai_feed_md.js）與註解不是事件名；
+    WS 指令字面值由 TestFrontendBackendContract 涵蓋。
+    """
+
+    def test_frontend_event_literals_exist_in_backend(self):
+        backend_events = {
+            v for k, v in vars(const).items()
+            if k.startswith("EVENT_") and isinstance(v, str)
+        }
+        missing = []
+        for js in sorted((PKG / "www").glob("*.js")):
+            text = js.read_text(encoding="utf-8")
+            for lit in sorted(set(QUOTED_EVENT_RE.findall(text))):
+                if lit not in backend_events:
+                    missing.append(f"{js.name}: {lit}")
+        self.assertEqual(
+            missing, [],
+            f"前端事件字面值未在後端常數：{missing}",
+        )
+
+
 if __name__ == "__main__":
     unittest.main()
