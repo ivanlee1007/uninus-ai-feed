@@ -618,6 +618,6 @@ root（home-assistant→…→hui-grid-section），BFS 須穿透最底層；重
 
 **本質差異**（webapp vs 面板，已記入 DESIGN 決策 L）：底層 AI 相同（hermes-ha-addon `/v1/chat/completions`＋X-Hermes-Session-Id）；差異在 session 歸屬（Hermes 後端 vs 整合 store.chats）、可用性（Web UI 在 aarch64 易 OOM＋需設 URL vs 面板內建永遠可用）、功能層（原始 agent vs 整合管理＋提議／確認／農場／串流）。兩套 session 不互通。
 
-**部署**：待透過 Marketplace 安裝。本版含後端變更（config_flow／api／runtime）——Options 選項與 list／snapshot 暴露要 HA 重啟才生效；但面板目標本身不依賴新後端（`chat_create(item_id)` 是既有的）、前端讀不到 `ai_chat_target` 時預設 panel，故安裝＋硬重新整理後「帶入 AI 對話」即先以面板預設運作。
+**部署**：v0.12.0 已透過 Marketplace 安裝（installed_version=v0.12.0、status=pending-restart；服務中的 feed_card.js 繞過快取 fetch 確認含 _chatTarget／ai_chat_target／chat_create 路由標記、len 39111）。本版含後端變更（config_flow／api／runtime）——Options 選項與 list／snapshot 暴露要 HA 重啟才生效；但面板目標本身不依賴新後端（`chat_create(item_id)` 是既有的）、前端讀不到 `ai_chat_target` 時預設 panel，故硬重新整理後「帶入 AI 對話」即先以面板預設運作、無需重啟。Options 目標切換（panel／webapp）待 HA 重啟後可在選項表單設定。
 
 **測試**：170 passed（新增選項契約測試 2 式：schema 含 ai_chat_target＋DEFAULTS 預設為 panel）；node --check OK ×3；繁中閘門 CLEAN ×3。
