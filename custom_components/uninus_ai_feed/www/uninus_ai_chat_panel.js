@@ -19,9 +19,10 @@
 // agent 思考期可達 5s＋，空氣泡會被誤判凍結）。
 // v0.10.0：確認模式細化——提議過期膠囊（已過期、無按鈕）、只提議模式副標。
 const CARD_TAG = "uninus-ai-chat-panel";
-const CARD_VERSION = "0.12.0";
+const CARD_VERSION = "0.12.1";
 const EV_CHAT_DONE = "uninus_ai_feed_chat_done";
 const EV_CHAT_CHUNK = "uninus_ai_feed_chat_chunk";
+const EV_CHAT_CREATED = "uninus_ai_feed_chat_created";  // v0.12.1
 // 提議狀態膠囊（文字、樣式類名）
 const PROP_CHIP = {
   pending: ["待確認", "pending"],
@@ -92,6 +93,10 @@ class UninusAiChatPanel extends HTMLElement {
         if (myGen !== this._subGen || !this.isConnected) return;
         this._onChatChunk(ev);
       }, EV_CHAT_CHUNK);
+      hass.connection.subscribeEvents((ev) => {
+        if (myGen !== this._subGen || !this.isConnected) return;
+        this._onChatCreated(ev);
+      }, EV_CHAT_CREATED);
       this._poll = setInterval(() => {
         if (this.isConnected && myGen === this._subGen) this._refresh();
       }, 60000);
@@ -178,6 +183,17 @@ class UninusAiChatPanel extends HTMLElement {
 
   _onChatDone(_ev) {
     // 任何 session 收到回應都重載清單（帶回新的 assistant 訊息）
+    this._refresh();
+  }
+
+  _onChatCreated(ev) {
+    // v0.12.1：feed 卡「帶入 AI 對話」建立了面板對話→立即選取＋重載（不等 60s 輪詢）
+    const id = ev && ev.data && ev.data.chat_id;
+    if (id) {
+      this._activeId = id;
+      this._draft = "";
+      this._scrollBottom = true;
+    }
     this._refresh();
   }
 

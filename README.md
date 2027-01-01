@@ -2,6 +2,8 @@
 
 Home Assistant 自訂整合：讓 AI agent（[hermes-ha-addon](https://github.com/WolframRavenwolf/hermes-ha-addon)＋本地端 LLM）隨時把農場診斷與訊息寫入 HA，並經三層觸達使用者——**Lovelace 卡片**（管理面）、**瀏覽器級全域彈層**（任何頁面）、**鈴鐺**（跨重整）。支援已知悉/延後/還原/清除、AI 提議的設備控制（窄白名單＋確認框＋管理員＋按壓重驗證）、**回覆 AI（客制指示）**與**帶入 AI 對話**（多輪長對話 session）。
 
+**v0.12.1**（熱修：面板立即刷新）：修復「帶入 AI 對話」建好面板對話後、開著的面板最長要等 60 秒才顯示它的問題（卡片與面板沒有溝通、面板靠 60 秒輪詢）。現在 chat_create 完成時後端發 `uninus_ai_feed_chat_created` 事件、面板收到立即選取＋重載那則對話。170 式通過。
+
 **v0.12.0**（帶入 AI 對話目標可選——選項 C）：Options 新增 `ai_chat_target`（panel／webapp，預設 **panel**）——「帶入 AI 對話」依它路由：**panel** 走 `chat_create(item_id)` 建內建 AI 對話面板對話（前置寫入＋抽設備提議、永遠可用、不需 Webapp 設定，解決 `hermes_webapp_url` 未設或 add-on Web UI 被 OOM 殺時的死路）；**webapp** 維持原有行為（start_chat 建 Hermes session＋開 Webapp）。卡片與全域通知的「帶入 AI 對話」都依目標路由；面板目標建立後提示「已帶入面板」＋引導至面板。新增選項契約測試 2 式；170 式通過。
 
 **v0.11.3**（熱修）：「帶入 AI 對話」前置寫入十餘秒間零回饋（看似無反應）＋http 非安全內容下 `navigator.clipboard` 不可用致複製失敗——按鈕改為立即停用＋「⏳ 帶入中…」＋即時 toast；剪貼簿新增 `execCommand` 備援。

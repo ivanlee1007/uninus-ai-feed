@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 DOMAIN = "uninus_ai_feed"
-VERSION = "0.12.0"
+VERSION = "0.12.1"
 
 # --- 多農場綁定（v0.11.0 選項 B：config subentries）---
 # 一個 config entry＝共用 AI 後端＋全域設定；每個農場＝一條 "farm" subentry。
@@ -50,6 +50,7 @@ EVENT_ITEM = "uninus_ai_feed_event"          # op + item summary (module/card re
 EVENT_REQUEST = "uninus_ai_feed_request"     # request status changes
 EVENT_CHAT_DONE = "uninus_ai_feed_chat_done"    # chat 回應完成（面板整棵刷新）
 EVENT_CHAT_CHUNK = "uninus_ai_feed_chat_chunk"  # chat 串流累計文字（v0.9.0；面板增量渲染）
+EVENT_CHAT_CREATED = "uninus_ai_feed_chat_created"  # v0.12.1：chat 建立完成（面板立即選取＋刷新）
 
 # --- 提議：過期與通知（v0.10.0 確認模式細化）---
 PROPOSAL_TTL_HOURS_DEFAULT = 24                # pending 提議自動過期期限（0＝不過期）

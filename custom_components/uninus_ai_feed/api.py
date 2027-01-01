@@ -25,6 +25,7 @@ from homeassistant.util import dt as dt_util
 from .const import (
     DOMAIN,
     EVENT_CHAT_CHUNK,
+    EVENT_CHAT_CREATED,
     EVENT_CHAT_DONE,
     PROPOSAL_TTL_HOURS_DEFAULT,
     WS_CHAT_CREATE,
@@ -342,6 +343,7 @@ def async_setup(hass: HomeAssistant) -> None:
             store.add_history(item["id"], _connection_actor(connection),
                               f"帶入 AI 對話（面板）：{chat['id']}{detail}")
         await store.async_save()
+        hass.bus.async_fire(EVENT_CHAT_CREATED, {"chat_id": chat["id"], "farm_id": farm_id})  # v0.12.1：面板立即選取＋刷新
         await notify_pending_proposals(hass, chat)  # v0.10.0 (a)：前置寫入產生提議時通知
         connection.send_result(msg["id"], {"chat": chat, "seeded": seeded, "detail": detail})
 

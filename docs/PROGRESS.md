@@ -621,3 +621,14 @@ root（home-assistant→…→hui-grid-section），BFS 須穿透最底層；重
 **部署**：v0.12.0 已透過 Marketplace 安裝（installed_version=v0.12.0、status=pending-restart；服務中的 feed_card.js 繞過快取 fetch 確認含 _chatTarget／ai_chat_target／chat_create 路由標記、len 39111）。本版含後端變更（config_flow／api／runtime）——Options 選項與 list／snapshot 暴露要 HA 重啟才生效；但面板目標本身不依賴新後端（`chat_create(item_id)` 是既有的）、前端讀不到 `ai_chat_target` 時預設 panel，故硬重新整理後「帶入 AI 對話」即先以面板預設運作、無需重啟。Options 目標切換（panel／webapp）待 HA 重啟後可在選項表單設定。
 
 **測試**：170 passed（新增選項契約測試 2 式：schema 含 ai_chat_target＋DEFAULTS 預設為 panel）；node --check OK ×3；繁中閘門 CLEAN ×3。
+
+
+### 補記十一（v0.12.1「帶入 AI 對話」面板立即刷新熱修，2027-01-02）
+
+**問題**：v0.12.0 後「帶入 AI 對話」（chat_create）能建面板對話（實測 21.8 秒、seeded=true、對話標題取自項目），但卡片與面板之間沒有溝通——面板靠 60 秒輪詢更新對話清單，對話建好後最長要等 1 分鐘才顯示，使用者感知為「沒作用」。
+
+**修復**：ws_chat_create 在 async_save 後發 `EVENT_CHAT_CREATED`（uninus_ai_feed_chat_created，帶 chat_id／farm_id）；面板訂閱該事件→`_onChatCreated` 立即把 `_activeId` 設為新對話＋清草稿＋捲到底＋`_refresh` 重載（不再等 60 秒輪詢）。版本 0.12.1。
+
+**測試**：170 passed；node --check OK ×2；繁中閘門 CLEAN ×4。
+
+**部署**：透過 Marketplace。本版含後端變更（api.py 發事件）——要 HA 重啟才生效；面板變更（chat_panel.js）要硬重新整理才生效。
