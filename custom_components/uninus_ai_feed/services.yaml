@@ -87,6 +87,14 @@ post_message:
             - cron
             - automation
             - manual
+    farm:
+      name: 農場
+      description: >-
+        選填——將訊息綁定到農場（farm_id 或農場名稱、大小寫不敏感）；無效農場即報錯。
+        用於多農場過濾（卡片農場 chip）與該農場 agent 上下文注入。農場於設定→整合→
+        UNiNUS AI Feed→新增農場管理。
+      selector:
+        text:
 
 acknowledge:
   name: 已知悉
