@@ -282,14 +282,14 @@ update_count+1、重設 expires_at）而不是新增訊息；前端以 id+update
   Lovelace resource 自動註冊（移植 device-monitor-center v0.8.12 收斂模式：bounded retry、
   own-host ownership、storage-mode gating、?v= 收養/去重/就地升級、解除安裝零殘留）、
   rate limit（post_message／request_ai 每來源＋全局滑動視窗，`rate_limit_per_min` Options，0＝關閉）。
-  **仍列 P2 延期**：HA 內建 AI 對話面板（方案 2）、確認模式細化（現行 actuate 已含確認框＋
+  **仍列 P2 延期**：HA 內建 AI 對話面板（方案 2，v0.4.0 已建）、確認模式細化（現行 actuate 已含確認框＋
   按壓重驗證，細化需求待使用者明示）、Webapp deep link（格式待 add-on 實機確認；後備路徑已實作）、
   多農場/多作物綁定（單 entry 架構擴張，屬結構變更）。
 - **P2 驗證收尾＋請求生命週期補完（2026-12-31，v0.3.0）**：.223 實機 §13 驗證收尾（速率限制 E2E、
   鏡像橋 E2E、request_ai 端點送達、start_chat 工作階段填充、Options 重載 ×3 穩定、XSS 安全渲染、
   卡片視覺驗證）；post_message 新增 `request_id` 結案——修復請求 done 終態無任何程式碼路徑的問題
   （§4.2；送達提示詞本就含 request_id 但從未接通）。
-  **仍列 P2 延期**：HA 內建 AI 對話面板（方案 2，需先過設計預覽門）、確認模式細化（待使用者明示）、
+  **仍列 P2 延期**：HA 內建 AI 對話面板（方案 2，需先過設計預覽門；v0.4.0 已建）、確認模式細化（待使用者明示）、
   Webapp deep link（機制已查明：一次性 launch ticket＋`/webapp/launch#fragment`，見 §15；
   實作待 add-on 部署後實機確認）、多農場/多作物綁定（結構變更）。
 - **P2 收尾＋串流（2027-01-01，v0.8.0／v0.9.0）**：chat session 刪除（`chat_delete` WS
