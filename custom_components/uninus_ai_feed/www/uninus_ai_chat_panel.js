@@ -6,7 +6,7 @@
 // → 卡片無限長高）；重渲染保留捲動位置／輸入焦點（僅黏底時跟底）；hass 更新去抖；
 // 側欄寬度可拖曳（180–520px、localStorage 持久、雙擊重設、方向鍵微調）。
 const CARD_TAG = "uninus-ai-chat-panel";
-const CARD_VERSION = "0.6.0";
+const CARD_VERSION = "0.6.1";
 const EV_CHAT_DONE = "uninus_ai_feed_chat_done";
 
 class UninusAiChatPanel extends HTMLElement {
@@ -224,12 +224,13 @@ class UninusAiChatPanel extends HTMLElement {
     if (!root) return;
     // 側欄拖曳中：不整棵重建（pointer capture 會遺失），延到拖曳結束再補渲染
     if (this._dragging) { this._renderPending = true; return; }
-    // 重建前記錄：捲動黏底狀態、側欄捲動位置、輸入框焦點與 caret——
+    // 重建前記錄：捲動黏底狀態與像素位置、側欄捲動位置、輸入框焦點與 caret——
     // 全取代式重渲染不得偷走使用者的捲動位置或打斷打字。
     const oldMsgs = root.querySelector(".aichat-messages");
     const oldSess = root.querySelector(".aichat-sessions");
     const stick = !oldMsgs ||
       oldMsgs.scrollHeight - oldMsgs.scrollTop - oldMsgs.clientHeight < 60;
+    const msgsTop = oldMsgs ? oldMsgs.scrollTop : 0;
     const sessTop = oldSess ? oldSess.scrollTop : 0;
     const act = root.activeElement;
     const hadFocus = !!(act && act.classList && act.classList.contains("aichat-ta"));
@@ -376,11 +377,11 @@ class UninusAiChatPanel extends HTMLElement {
     wrap.appendChild(body);
     root.appendChild(wrap);
 
-    // 捲動／焦點還原：僅「原本黏底」或「使用者動作（送出／換對話）」才跟底，
-    // 否則保留原捲動位置——歷史閱讀不被新訊息或背景刷新拉走。
+    // 捲動／焦點還原：黏底或使用者動作（送出／換對話）→跟底；
+    // 否則恢復原像素位置——歷史閱讀不被新訊息或背景刷新拉走。
     const msgsEl = root.querySelector(".aichat-messages");
-    if (msgsEl && (this._scrollBottom || stick)) {
-      msgsEl.scrollTop = msgsEl.scrollHeight;
+    if (msgsEl) {
+      msgsEl.scrollTop = (this._scrollBottom || stick) ? msgsEl.scrollHeight : msgsTop;
     }
     this._scrollBottom = false;
     const newSess = root.querySelector(".aichat-sessions");
