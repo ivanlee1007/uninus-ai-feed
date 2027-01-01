@@ -2,6 +2,8 @@
 
 Home Assistant 自訂整合：讓 AI agent（[hermes-ha-addon](https://github.com/WolframRavenwolf/hermes-ha-addon)＋本地端 LLM）隨時把農場診斷與訊息寫入 HA，並經三層觸達使用者——**Lovelace 卡片**（管理面）、**瀏覽器級全域彈層**（任何頁面）、**鈴鐺**（跨重整）。支援已知悉/延後/還原/清除、AI 提議的設備控制（窄白名單＋確認框＋管理員＋按壓重驗證）、**回覆 AI（客制指示）**與**帶入 AI 對話**（多輪長對話 session）。
 
+**v0.11.2**（面板 session 農場過濾）：AI 對話面板側欄頂部新增農場過濾 chip 列（全部＋各農場，點擊收窄 session 清單，與 feed 卡行為對齊）；過濾結果為空顯示「這個農場還沒有對話」；農場被刪時自動回全部。補齊面板農場體驗的最後一塊。168 式通過。
+
 **v0.11.1**（面板新對話農場選擇器）：AI 對話面板頁首新增農場下拉（有農場時顯示）——「🌾 未綁定（全域上下文）」或特定農場；新對話綁定所選農場（`chat_create` 帶 `farm_id`），agent 取得該農場上下文。補齊選項 B 的面板 UI 最後一塊（農場綁定不再只從 feed 項目流入）。168 式通過。
 
 **v0.11.0**（多農場綁定——選項 B config subentries）：一個 config entry 重新定位為共用 AI 後端＋全域設定，每個農場＝一條 `farm` config subentry（HA 原生模式，跟隨 OpenCWB 多作物架構：stable ID 不依名稱／索引、允許同名）。`post_message` 新增 `farm` 參數（farm_id 或名稱、無效即報錯）標記訊息；feed 項目／對話 session／提議帶 `farm_id`；卡片新增農場過濾 chip 列＋項目 🌾農場標籤；面板 session 列顯示 🌾農場標籤。農場級白名單與全域取交集（農場只能收縮、不能擴張——安全邊界）；各農場內容描述注入該農場的 agent 提示詞（對話／帶入對話／請求送達）。通知前綴農場名。無 subentry 時＝單農場 legacy 模式（完全向後相容）。新增單元測試 28 式；168 式通過。

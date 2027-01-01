@@ -572,3 +572,19 @@ get_farms 讀真實資料）；REST 服務呼叫回 `[]`（不回 handler dict�
 （預期）。測試產物已清理（測試對話刪除、農場 subentry 刪除）。注意：卡片深嵌套 7 層 shadow
 root（home-assistant→…→hui-grid-section），BFS 須穿透最底層；重啟後 initially「載入中...」為
 正常載入狀態。
+
+
+### 補記八（v0.11.2 面板 session 農場過濾，2027-01-01）
+
+**選項 B 殘項續**——AI 對話面板側欄加農場過濾 chip 列，補齊面板農場體驗：
+
+- **chip 列**：側欄頂部於 `this._farms.length` 時渲染「全部」＋各農場（🌾名稱）chip；
+  點擊設 `this._sessionFarm` 並重渲染。
+- **過濾**：session 清單渲染 `shownSessions`（`_sessionFarm` 非 null 時按 `farm_id` 過濾）；
+  結果空顯示「這個農場還沒有對話」。
+- **重置**：`_refresh` 時 `_sessionFarm` 指向已刪農場→自動回全部。
+- **CSS**：`.aichat-farm-chips`／`.aichat-farm-chip`（小圓角 chip、active 態用主色）。
+- **後端零變更**：session 已帶 `farm_id`（v0.11.0 實作），面板純前端過濾。
+- **測試**：168 passed（面板為 JS、node --check OK）。
+
+**.224 現況**：v0.11.2 部署＋E2E 後補記。

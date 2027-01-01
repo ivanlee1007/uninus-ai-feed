@@ -19,7 +19,7 @@
 // agent 思考期可達 5s＋，空氣泡會被誤判凍結）。
 // v0.10.0：確認模式細化——提議過期膠囊（已過期、無按鈕）、只提議模式副標。
 const CARD_TAG = "uninus-ai-chat-panel";
-const CARD_VERSION = "0.11.1";
+const CARD_VERSION = "0.11.2";
 const EV_CHAT_DONE = "uninus_ai_feed_chat_done";
 const EV_CHAT_CHUNK = "uninus_ai_feed_chat_chunk";
 // 提議狀態膠囊（文字、樣式類名）
@@ -45,6 +45,7 @@ class UninusAiChatPanel extends HTMLElement {
     this._farms = [];            // 農場清單（v0.11.0 多農場綁定）
     this._farmNames = {};        // farm_id → 名稱 lookup
     this._newChatFarm = "";      // v0.11.1 新對話綁定的農場（""＝未綁定／全域上下文）
+    this._sessionFarm = null;    // v0.11.2 session 清單農場過濾（null＝全部）
     this._proposeOnly = false;   // 只提議模式（chat_list 回應；副標顯示）
     this._poll = null;
     this._hassT = null;          // hass 更新去抖計時器
@@ -149,6 +150,7 @@ class UninusAiChatPanel extends HTMLElement {
       this._farms = res.farms || [];  // v0.11.0 多農場綁定
       this._farmNames = {};
       this._farms.forEach((f) => { this._farmNames[f.farm_id] = f.name; });
+      if (this._sessionFarm && !this._farmNames[this._sessionFarm]) this._sessionFarm = null;  // v0.11.2 農場被刪→回全部
       // 最後一封是 assistant 回應 → 清除該 session 的 pending
       for (const id of Array.from(this._pending)) {
         const s = this._sessions.find((x) => x.id === id);
@@ -483,13 +485,37 @@ class UninusAiChatPanel extends HTMLElement {
       sidebar.style.width = this._sidebarW + "px";
       sidebar.style.flexBasis = this._sidebarW + "px";
     }
-    if (!this._sessions.length) {
+    // v0.11.2：session 農場過濾 chip（全部＋各農場，點擊收窄清單；與 feed 卡對齊）
+    const shownSessions = this._sessionFarm
+      ? this._sessions.filter((s) => s.farm_id === this._sessionFarm)
+      : this._sessions;
+    if (this._farms.length) {
+      const chipRow = document.createElement("div");
+      chipRow.className = "aichat-farm-chips";
+      const mkChip = (label, active, fn) => {
+        const ch = document.createElement("button");
+        ch.className = "aichat-farm-chip" + (active ? " on" : "");
+        ch.textContent = label;
+        ch.addEventListener("click", fn);
+        return ch;
+      };
+      chipRow.appendChild(mkChip("全部", !this._sessionFarm,
+        () => { this._sessionFarm = null; this._render(); }));
+      this._farms.forEach((f) => {
+        chipRow.appendChild(mkChip("🌾" + f.name, this._sessionFarm === f.farm_id,
+          () => { this._sessionFarm = this._sessionFarm === f.farm_id ? null : f.farm_id; this._render(); }));
+      });
+      sidebar.appendChild(chipRow);
+    }
+    if (!shownSessions.length) {
       const empty = document.createElement("div");
       empty.className = "aichat-empty";
-      empty.textContent = "還沒有對話——點「＋ 新對話」開始";
+      empty.textContent = this._sessionFarm
+        ? "這個農場還沒有對話"
+        : "還沒有對話——點「＋ 新對話」開始";
       sidebar.appendChild(empty);
     }
-    for (const s of this._sessions) {
+    for (const s of shownSessions) {
       const item = document.createElement("div");
       item.className = "aichat-session" + (s.id === this._activeId ? " active" : "");
       const t = document.createElement("div");
@@ -737,6 +763,13 @@ class UninusAiChatPanel extends HTMLElement {
 .aichat-farm-sel{padding:6px 10px;border-radius:999px;border:1px solid var(--divider-color,#ccc);
   background:var(--card-background-color,#fff);color:var(--primary-text-color,#000);
   font-size:12.5px;max-width:170px;margin-right:8px;cursor:pointer}
+.aichat-farm-chips{display:flex;flex-wrap:wrap;gap:5px;padding:8px 10px;
+  border-bottom:1px solid var(--divider-color,#e0e0e0)}
+.aichat-farm-chip{padding:3px 9px;border-radius:999px;border:1px solid var(--divider-color,#ccc);
+  background:var(--card-background-color,#fff);color:var(--secondary-text-color,#666);
+  font-size:11.5px;cursor:pointer;white-space:nowrap}
+.aichat-farm-chip.on{background:var(--primary-color,#058946);color:#fff;
+  border-color:var(--primary-color,#058946)}
 .aichat-body{display:flex;flex:1;min-height:0}
 /* 側欄：卡片化 session 項目 */
 .aichat-sessions{width:260px;flex:0 0 260px;border-right:1px solid var(--br);

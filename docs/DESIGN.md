@@ -153,8 +153,8 @@ update_count+1、重設 expires_at）而不是新增訊息；前端以 id+update
   帶入對話（`build_context_bundle` 農場優先、無農場回退全域 `farm_context`）、請求送達。
 - **向後相容**：無 subentry 時＝單農場 legacy 模式，一切如舊（全域 `farm_context`）。
 - **UI**：卡片農場過濾 chip 列（🌾農場名）＋項目農場標籤；面板 session 列農場標籤＋新對話
-  農場選擇器（v0.11.1，新 session 綁定 `farm_id`）；通知前綴農場名。農場透過 HA 原生
-  subentry 流程新增／編輯／刪除（設定→整合→UNiNUS AI Feed）。
+  農場選擇器（v0.11.1）＋session 清單農場過濾 chip（v0.11.2，與卡片對齊）；通知前綴農場名。
+  農場透過 HA 原生 subentry 流程新增／編輯／刪除（設定→整合→UNiNUS AI Feed）。
 
 ## 5. 服務、WS 指令、事件、實體
 
