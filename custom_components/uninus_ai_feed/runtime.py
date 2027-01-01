@@ -436,14 +436,16 @@ def expire_stale_proposals(chats: dict, ttl_hours: int,
     return n
 
 
-def notify_pending_proposals(hass: HomeAssistant, chat: dict) -> None:
-    """(a) 有 pending 提議時立即發鈴鐺通知（面板沒開也看得見）。"""
+async def notify_pending_proposals(hass: HomeAssistant, chat: dict) -> None:
+    """(a) 有 pending 提議時立即發鈴鐺通知（面板沒開也看得見）。
+
+    與 ensure_persistent_notification 同款服務呼叫模式（v0.4.0 鈴鐺層已驗證
+    路徑）——hass.components API 在本 HA 版本會拋例外（v0.10.0 實機教訓）。
+    """
     n = _pending_count(chat)
     if n <= 0:
         return
-    hass.components.persistent_notification.async_create(
-        _proposal_notify_message(chat, n), "AI 設備操作提議待確認",
-        proposal_notify_id(chat["id"]))
+    await _create_proposal_notify(hass, chat, n)
 
 
 def _proposal_notify_message(chat: dict, n: int) -> str:
@@ -451,22 +453,42 @@ def _proposal_notify_message(chat: dict, n: int) -> str:
             f"提議待確認——請前往 AI 對話面板處理。")
 
 
-def sync_proposal_notify(hass: HomeAssistant, chats: list) -> None:
+async def _create_proposal_notify(hass: HomeAssistant, chat: dict, n: int) -> None:
+    try:
+        await hass.services.async_call(
+            "persistent_notification", "create",
+            {"notification_id": proposal_notify_id(chat["id"]),
+             "title": "AI 設備操作提議待確認",
+             "message": _proposal_notify_message(chat, n)},
+        )
+    except Exception:  # noqa: BLE001
+        _LOGGER.warning("proposal persistent_notification create failed",
+                        exc_info=True)
+
+
+async def dismiss_proposal_notify(hass: HomeAssistant, session_id: str) -> None:
+    """撤除該 session 的鈴鐺通知（不存在的 id 為安全 no-op）。"""
+    try:
+        await hass.services.async_call(
+            "persistent_notification", "dismiss",
+            {"notification_id": proposal_notify_id(session_id)},
+        )
+    except Exception:  # noqa: BLE001
+        pass
+
+
+async def sync_proposal_notify(hass: HomeAssistant, chats: list) -> None:
     """冪等同步：有 pending 就更新通知內容、沒有就 dismiss。
 
     涵蓋所有結案路徑（確認／拒絕／過期／session 刪除）——chat_list 在每次
-    面板刷新都會被呼叫，通知不會殘留。async_dismiss 對不存在的 id 是安全
-    no-op。
+    面板刷新都會被呼叫，通知不會殘留。
     """
-    pn = hass.components.persistent_notification
     for chat in chats:
-        nid = proposal_notify_id(chat["id"])
         n = _pending_count(chat)
         if n > 0:
-            pn.async_create(_proposal_notify_message(chat, n),
-                            "AI 設備操作提議待確認", nid)
+            await _create_proposal_notify(hass, chat, n)
         else:
-            pn.async_dismiss(nid)
+            await dismiss_proposal_notify(hass, chat["id"])
 
 
 def build_context_bundle(hass: HomeAssistant, item: dict, draft: str = "") -> str:

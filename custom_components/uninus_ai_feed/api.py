@@ -51,6 +51,7 @@ from .runtime import (
     hermes_chat,
     hermes_chat_stream,
     hermes_post,
+    dismiss_proposal_notify,
     notify_pending_proposals,
     proposal_notify_id,
     propose_only_directive,
@@ -266,7 +267,7 @@ def async_setup(hass: HomeAssistant) -> None:
         if expire_stale_proposals(store.chats, ttl):
             await store.async_save()
         chats = store.list_chats()
-        sync_proposal_notify(hass, chats)
+        await sync_proposal_notify(hass, chats)
         connection.send_result(msg["id"], {
             "chats": chats,
             "is_admin": _connection_is_admin(connection),
@@ -323,7 +324,7 @@ def async_setup(hass: HomeAssistant) -> None:
             store.add_history(item["id"], _connection_actor(connection),
                               f"帶入 AI 對話（面板）：{chat['id']}{detail}")
         await store.async_save()
-        notify_pending_proposals(hass, chat)  # v0.10.0 (a)：前置寫入產生提議時通知
+        await notify_pending_proposals(hass, chat)  # v0.10.0 (a)：前置寫入產生提議時通知
         connection.send_result(msg["id"], {"chat": chat, "seeded": seeded, "detail": detail})
 
     @websocket_api.websocket_command({
@@ -379,7 +380,7 @@ def async_setup(hass: HomeAssistant) -> None:
                 content = f"（agent 回應失敗：{content[:160]}）"
             store.add_chat_message(chat["id"], "assistant", content)
             await store.async_save()
-            notify_pending_proposals(hass, chat)  # v0.10.0 (a)：有提議立即鈴鐺通知
+            await notify_pending_proposals(hass, chat)  # v0.10.0 (a)：有提議立即鈴鐺通知
             hass.bus.async_fire(EVENT_CHAT_DONE, {
                 "session_id": chat["id"], "ok": ok, "content": content,
                 "proposals": n_props,
@@ -482,8 +483,7 @@ def async_setup(hass: HomeAssistant) -> None:
         store.delete_chat(msg["session_id"])
         await store.async_save()
         # v0.10.0：session 刪除→同步撤除該 session 的鈴鐺通知（若有 pending 提議）
-        hass.components.persistent_notification.async_dismiss(
-            proposal_notify_id(msg["session_id"]))
+        await dismiss_proposal_notify(hass, msg["session_id"])
         connection.send_result(msg["id"], {"ok": True})
 
     websocket_api.async_register_command(hass, ws_list)

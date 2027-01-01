@@ -16,8 +16,10 @@ if str(ROOT) not in sys.path:
 from custom_components.uninus_ai_feed import const  # noqa: E402
 from custom_components.uninus_ai_feed.runtime import (  # noqa: E402
     expire_stale_proposals,
+    notify_pending_proposals,
     proposal_notify_id,
     propose_only_directive,
+    sync_proposal_notify,
 )
 
 NOW = datetime(2027, 1, 1, 12, 0, 0, tzinfo=timezone.utc)
@@ -97,6 +99,75 @@ class TestProposalNotifyId(unittest.TestCase):
     def test_id_shape(self):
         self.assertEqual(proposal_notify_id("chat-abc"),
                          const.PROP_NOTIFY_PREFIX + "_chat-abc")
+
+
+class TestProposalNotifyServiceCall(unittest.TestCase):
+    """v0.10.1 回歸：通知必須走服務呼叫路徑。
+
+    實機教訓：hass.components.persistent_notification 在目標 HA 版本拋例外
+    （chat_list 整支崩潰）。FakeHass 故意不提供 components 屬性——若程式
+    碰它就 AttributeError，測試即紅。
+    """
+
+    def test_sync_uses_service_calls(self):
+        import asyncio
+        calls = []
+
+        class FakeServices:
+            async def async_call(self, domain, service, data=None):
+                calls.append((domain, service, data or {}))
+
+        class FakeHass:
+            services = FakeServices()
+            # 無 components 屬性
+
+        now_iso = NOW.isoformat()
+        chats = [
+            {"id": "c1", "title": "t1", "proposals": []},
+            {"id": "c2", "title": "t2", "proposals": [
+                {"id": "p1", "status": "pending", "created_at": now_iso}]},
+        ]
+        asyncio.run(sync_proposal_notify(FakeHass(), chats))
+        svc = [(d, s) for d, s, _ in calls]
+        self.assertIn(("persistent_notification", "dismiss"), svc)
+        self.assertIn(("persistent_notification", "create"), svc)
+        created = [data for d, s, data in calls if s == "create"]
+        self.assertEqual(created[0]["notification_id"],
+                         const.PROP_NOTIFY_PREFIX + "_c2")
+
+    def test_notify_no_pending_no_call(self):
+        import asyncio
+        calls = []
+
+        class FakeServices:
+            async def async_call(self, domain, service, data=None):
+                calls.append((domain, service))
+
+        class FakeHass:
+            services = FakeServices()
+
+        asyncio.run(notify_pending_proposals(
+            FakeHass(), {"id": "c9", "title": "t", "proposals": []}))
+        self.assertEqual(calls, [])
+
+    def test_notify_with_pending_creates(self):
+        import asyncio
+        calls = []
+
+        class FakeServices:
+            async def async_call(self, domain, service, data=None):
+                calls.append((domain, service, data or {}))
+
+        class FakeHass:
+            services = FakeServices()
+
+        asyncio.run(notify_pending_proposals(FakeHass(), {
+            "id": "c8", "title": "對話八",
+            "proposals": [{"id": "p", "status": "pending",
+                           "created_at": NOW.isoformat()}]}))
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(calls[0][1], "create")
+        self.assertIn("對話八", calls[0][2]["message"])
 
 
 if __name__ == "__main__":
