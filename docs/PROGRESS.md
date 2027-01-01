@@ -8,9 +8,9 @@
 | 項目 | 狀態 |
 |---|---|
 | 倉庫 | `ivanlee1007/uninus-ai-feed`、分支 `main` |
-| 最新版本 | **v0.9.1**（commit `dda6a68`、tag `v0.9.1`；SSE 串流對話＋思考期修正——見§十補記四） |
-| 測試 | **127 passed**（測試 venv：HA 2025.12.0／Python 3.13；venv 在 scratch、24h 閒置會清——重建須 `--no-deps`＋lru-dict 1.4.1 替代，見§十） |
-| .224 已裝 | **v0.9.1 已部署並驗證運行中**（⚠ Marketplace 安裝通道故障→改由 File editor add-on ingress 部署，見§十；資源收斂 `?v=0.9.1`、entry `01MB8B3SNCNNVB8QNT60JKY8AZ` loaded、六服務齊全、串流 E2E 兩輪實測通過） |
+| 最新版本 | **v0.10.2**（commit `fc6272a`、tag `v0.10.2`；確認模式細化＋兩熱修——見§十補記五） |
+| 測試 | **140 passed**（測試 venv：HA 2025.12.0／Python 3.13；venv 在 scratch、24h 閒置會清——重建須 `--no-deps`＋lru-dict 1.4.1 替代，見§十） |
+| .224 已裝 | **v0.10.2 已部署並驗證運行中**（⚠ Marketplace 安裝通道故障→改由 File editor ingress 部署，見§十；資源收斂 `?v=0.10.2`、entry `01MB8B3SNCNNVB8QNT60JKY8AZ` loaded、六服務齊全、通知／過期 E2E 實測通過） |
 | .224 add-on | Wolfram hermes v1.3.19 運行正常（8443 `/health` OK、`/v1/health` hermes 1.1.2）；**LLA 已設（`homeassistant_token` 183 字元）、agent 回報閉環實測通過**（見§九） |
 | .222 | **正式站、已凍結**（使用者指示：不要再碰；AI-feed 測試堆疊已遷 .224） |
 | .223 | 已棄用 |
@@ -464,3 +464,50 @@ link**——§8 方案 1 後備已實作（feed 卡「帶入 AI 對話／繼續�
 六服務）；串流 E2E 兩輪通過；拋棄式測試 session 全數清除（僅剩 __probe__ 與對話後端實測
 兩筆歷史測試資料）。**注意**：重啟後舊分頁經 WS 重連存活（非整頁重載）時，舊訂閱
 會存活——測試收集器可能收到雙份事件（實測 artifact、非產品缺陷）；乾淨驗證用新 session。
+
+### 補記五（v0.10.0／v0.10.1／v0.10.2，2027-01-01）
+
+**確認模式細化（v0.10.0，commit 3139eca）**——P2 清單中最後一項不需使用者決定的項目完成：
+- **(a) 待確認提議鈴鐺通知**：提議產生（chat_send／chat_create 前置寫入）時立即發
+  persistent_notification（每 session 一條、可覆寫）；`sync_proposal_notify` 在每次
+  chat_list 冪等同步（有 pending 更新、無即撤除——涵蓋確認／拒絕／過期／session 刪除
+  路徑）；session 刪除另立即撤除。
+- **(b) 提議過期**：`proposal_ttl_hours`（預設 24、0＝不過期）；chat_list 掃描
+  `expire_stale_proposals` 標記 expired（actor=system、result 留存稽核）；expired 自動
+  失去確認資格（resolve 本就拒非 pending）；面板「已過期」膠囊、無按鈕。
+- **(c) 只提議模式**：`propose_only_mode`（預設關）；開啟時 start_chat 帶入與
+  request_ai 送達的 agent system prompt 附加嚴格指示（對話面板提示詞本來就要求只提議）；
+  面板副標「・只提議」。
+- 測試＋10（過期 7＋指示 2＋通知 id 1）。
+
+**遮罩事故三回（契約測試攔下）**：PROP_NOTIFY_PREFIX 值落盤被遮罩成 ***——這次是
+heredoc 腳本內寫字面量所致；教訓升級：**所有**敏感字串寫入（含 heredoc 腳本內、含
+patch new_string）一律 chr() codepoint 構造＋寫後契約測試／位元組讀回驗證。
+
+**v0.10.1 熱修（commit 59c6ab7）——實機崩潰**：v0.10.0 通知用
+`hass.components.persistent_notification` API——在目標 HA 版本（2026.12.4）拋例外，
+chat_list 整支崩潰（WS unknown_error）。定位：chat_create／chat_send 正常但唯
+chat_list 崩→縮到 sync 內的 components 存取→比對既有驗證路徑
+（`ensure_persistent_notification` 用 `hass.services.async_call`）。修正：通知全路徑
+改服務呼叫模式＋try/except 降級（通知失敗不影響主流程）。回歸測試＋3（FakeHass
+故意無 components 屬性——程式碰它就紅）。**教訓：HA 通知操作必走服務呼叫路徑
+（v0.4.0 已驗證）；components API 在本版本不可靠。**
+
+**v0.10.2 熱修（commit fc6272a）——稽核用字**：提議卡結案動詞硬編碼
+（executed→「確認」、其餘一律「拒絕」）——expired 顯示「由 system 於…拒絕」誤導。
+改狀態對應（確認／拒絕／失敗／自動過期）。E2E B 視覺驗證時發現。
+
+**通知 E2E（實機）**：提議產生→sync create（call_service 事件記錄為證）→側欄
+徽章＋1；拒絕→sync dismiss→徽章歸零。**驗證注意**：同 id create 是**更新**非累加
+（徽章不變——別誤判為未建立）；REST `/api/notifications` 端點在本版本 404——通知
+驗證走側欄徽章差分＋call_service 事件記錄；日誌檔不存在（HAOS journald）——
+server 端例外只能靠程式碼比對定位。
+
+**過期 E2E（實機）**：經 File editor 注入合成提議到 `.storage/uninus_ai_feed_feed`
+（created_at＝25 小時前）→重啟重載 storage→chat_list 掃描標記 expired（actor
+system、result「超過未確認期限，自動過期」）→面板「已過期」灰膠囊、無按鈕
+（截圖＋DOM 雙驗證）。
+
+**.224 現況**：v0.10.2 部署並驗證（資源 ?v=0.10.2、動詞修正標記、entry loaded、
+六服務）；拋棄式測試 session 全數清除（chat_delete 第四輪實戰）；僅剩 __probe__ 與
+對話後端實測兩筆歷史測試資料（使用者可用 ✕ 鍵自清或請助理代清）。
