@@ -23,6 +23,10 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.util import dt as dt_util
 
 from .const import (
+    DOMAIN,
+    WS_CHAT_CREATE,
+    WS_CHAT_LIST,
+    WS_CHAT_SEND,
     WS_EXECUTE_ACTION,
     WS_LIST,
     WS_SNAPSHOT,
@@ -32,11 +36,13 @@ from .const import (
     VERSION,
 )
 from .runtime import (
+    CHAT_SYSTEM_PROMPT,
     build_context_bundle,
     fire_item_event,
     get_allowlist,
     get_options,
     get_store,
+    hermes_chat,
     hermes_post,
 )
 from .validation import service_allowed
@@ -230,7 +236,107 @@ def async_setup(hass: HomeAssistant) -> None:
             "detail": detail,
         })
 
+    @websocket_api.websocket_command({vol.Required("type"): WS_CHAT_LIST})
+    @websocket_api.async_response
+    async def ws_chat_list(hass: Any, connection: Any, msg: dict) -> None:
+        """AI 對話面板：session 清單（含訊息；v1 面板一次載入全部）。"""
+        store = get_store(hass)
+        connection.send_result(msg["id"], {
+            "chats": store.list_chats(),
+            "is_admin": _connection_is_admin(connection),
+        })
+
+    @websocket_api.websocket_command({
+        vol.Required("type"): WS_CHAT_CREATE,
+        vol.Optional("title", default=""): str,
+        vol.Optional("item_id"): str,
+        vol.Optional("message", default=""): str,
+    })
+    @websocket_api.async_response
+    async def ws_chat_create(hass: Any, connection: Any, msg: dict) -> None:
+        """建立新對話 session；可帶入 feed 項目上下文、或送第一則訊息前置寫入。"""
+        store = get_store(hass)
+        item_id = msg.get("item_id")
+        item = store.get(item_id) if item_id else None
+        if item_id and item is None:
+            connection.send_error(msg["id"], "not_found", "找不到項目")
+            return
+        title = msg.get("title") or (item.get("title") if item else "") or "新對話"
+        chat = store.create_chat(title, seeded_from=item_id if item else None)
+        opts = get_options(hass)
+        seeded = False
+        detail = ""
+        if opts.get("hermes_base_url"):
+            first = msg.get("message", "").strip()
+            if item is not None:
+                bundle = build_context_bundle(hass, item, "")
+                store.add_chat_message(chat["id"], "user", bundle)
+                messages = [{"role": "system", "content": CHAT_SYSTEM_PROMPT},
+                            {"role": "user", "content": bundle}]
+            elif first:
+                store.add_chat_message(chat["id"], "user", first)
+                messages = [{"role": "system", "content": CHAT_SYSTEM_PROMPT},
+                            {"role": "user", "content": first}]
+            else:
+                messages = []
+            if messages:
+                ok, content = await hermes_chat(hass, chat["id"], messages)
+                seeded = ok
+                if ok and content:
+                    store.add_chat_message(chat["id"], "assistant", content)
+                elif not ok:
+                    detail = f"（Hermes 前置寫入失敗：{content[:120]}）"
+        if item is not None:
+            store.add_history(item["id"], _connection_actor(connection),
+                              f"帶入 AI 對話（面板）：{chat['id']}{detail}")
+        await store.async_save()
+        connection.send_result(msg["id"], {"chat": chat, "seeded": seeded, "detail": detail})
+
+    @websocket_api.websocket_command({
+        vol.Required("type"): WS_CHAT_SEND,
+        vol.Required("session_id"): str,
+        vol.Required("message"): str,
+    })
+    @websocket_api.async_response
+    async def ws_chat_send(hass: Any, connection: Any, msg: dict) -> None:
+        """送聊天訊息：先寫入歷史，再背景跑 agent 回合（完整歷史＋session 複用）。
+
+        回應透過 uninus_ai_feed_chat_done 事件通知前端（v1 非串流；之後可升級
+        SSE 逐塊）。背景任務不阻塞 WS 指令（agent 回合可能十幾到幾十秒）。
+        """
+        store = get_store(hass)
+        chat = store.get_chat(msg["session_id"])
+        if chat is None:
+            connection.send_error(msg["id"], "not_found", "找不到對話 session")
+            return
+        text = msg["message"].strip()
+        if not text:
+            connection.send_error(msg["id"], "empty", "訊息不可為空")
+            return
+        store.add_chat_message(chat["id"], "user", text)
+        await store.async_save()
+
+        async def _run() -> None:
+            messages = [{"role": "system", "content": CHAT_SYSTEM_PROMPT}]
+            for m in chat.get("messages") or []:
+                messages.append({"role": m.get("role"),
+                                 "content": m.get("content", "")})
+            ok, content = await hermes_chat(hass, chat["id"], messages)
+            if not ok:
+                content = f"（agent 回應失敗：{content[:160]}）"
+            store.add_chat_message(chat["id"], "assistant", content)
+            await store.async_save()
+            hass.bus.async_fire("uninus_ai_feed_chat_done", {
+                "session_id": chat["id"], "ok": ok, "content": content,
+            })
+
+        hass.async_create_background_task(_run(), f"{DOMAIN}_chat_{chat['id']}")
+        connection.send_result(msg["id"], {"status": "processing", "session_id": chat["id"]})
+
     websocket_api.async_register_command(hass, ws_list)
     websocket_api.async_register_command(hass, ws_snapshot)
     websocket_api.async_register_command(hass, ws_execute_action)
     websocket_api.async_register_command(hass, ws_start_chat)
+    websocket_api.async_register_command(hass, ws_chat_list)
+    websocket_api.async_register_command(hass, ws_chat_create)
+    websocket_api.async_register_command(hass, ws_chat_send)

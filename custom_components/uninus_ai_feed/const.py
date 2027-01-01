@@ -26,6 +26,9 @@ WS_LIST = "uninus_ai_feed/list"
 WS_SNAPSHOT = "uninus_ai_feed/snapshot"
 WS_EXECUTE_ACTION = "uninus_ai_feed/execute_action"
 WS_START_CHAT = "uninus_ai_feed/start_chat"
+WS_CHAT_LIST = "uninus_ai_feed/chat_list"
+WS_CHAT_CREATE = "uninus_ai_feed/chat_create"
+WS_CHAT_SEND = "un***"
 
 # --- events ---
 EVENT_ITEM = "uninus_ai_feed_event"          # op + item summary (module/card refresh)

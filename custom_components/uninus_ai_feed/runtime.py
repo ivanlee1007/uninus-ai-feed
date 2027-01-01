@@ -188,6 +188,63 @@ async def hermes_post(hass: HomeAssistant, messages: list[dict],
         return False, f"{type(exc).__name__}: {exc}"
 
 
+# AI 對話面板的系統提示（確認模式決策：設備操作只提議、由使用者確認後才執行；
+# 查證／分析用 HA 工具；不得繞過 allowlist 邊界）。
+CHAT_SYSTEM_PROMPT = (
+    "你是 UNiNUS 農場助理。請以多輪對話方式與使用者討論農場處置方案；"
+    "需要查證時使用 HA 工具。涉及設備操作時只提議、不直接執行"
+    "（由使用者確認後才執行）；不得繞過 allowlist 邊界。"
+)
+
+CHAT_TIMEOUT_SEC = 180
+
+
+async def hermes_chat(hass: HomeAssistant, session_id: Optional[str],
+                      messages: list[dict]) -> tuple[bool, str]:
+    """AI 對話面板的一輪對話：送完整歷史、回傳 assistant 的完整回應文字。
+
+    與 hermes_post（best-effort 送達、只取前 800 字原始文字）不同：對話需要
+    解析 OpenAI 回應的 choices[0].message.content（完整、不截斷），供寫入
+    session 歷史與前端渲染。session_id 傳入 X-Hermes-Session-Id（hermes 端
+    session 複用）。非串流（v1）；之後可升級串流。
+    """
+    opts = get_options(hass)
+    base = str(opts.get("hermes_base_url") or "").strip().rstrip("/")
+    if not base:
+        return False, "未設定 hermes_base_url"
+    url = base + "/v1/chat/completions"
+    headers = {"Content-Type": "application/json"}
+    key = str(opts.get("hermes_api_key") or "").strip()
+    if key:
+        headers["Authorization"] = "Bearer " + key
+    if session_id:
+        headers["X-Hermes-Session-Id"] = session_id
+    payload = {
+        "model": str(opts.get("hermes_model") or "local"),
+        "messages": messages,
+        "stream": False,
+    }
+    try:
+        import aiohttp
+
+        timeout = aiohttp.ClientTimeout(total=CHAT_TIMEOUT_SEC)
+        ssl = False if opts.get("hermes_verify_ssl") is False else None
+        async with aiohttp.ClientSession(timeout=timeout) as sess:
+            async with sess.post(url, json=payload, headers=headers,
+                                 ssl=ssl) as resp:
+                if resp.status != 200:
+                    body = (await resp.text())[:200]
+                    return False, f"HTTP {resp.status}: {body}"
+                data = await resp.json(content_type=None)
+                choices = data.get("choices") or []
+                if not choices:
+                    return False, "回應缺少 choices"
+                msg = choices[0].get("message") or {}
+                return True, str(msg.get("content") or "")
+    except Exception as exc:  # noqa: BLE001
+        return False, f"{type(exc).__name__}: {exc}"
+
+
 def build_context_bundle(hass: HomeAssistant, item: dict, draft: str = "") -> str:
     store = get_store(hass)
     related = [

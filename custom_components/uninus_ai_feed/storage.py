@@ -35,6 +35,7 @@ class FeedStore:
         self.hass = hass
         self._store = hass_storage.Store(hass, STORAGE_VERSION, STORAGE_KEY)
         self.items: dict[str, dict] = {}
+        self.chats: dict[str, dict] = {}
         self._loaded = False
 
     # ---------- persistence ----------
@@ -43,11 +44,70 @@ class FeedStore:
         data = await self._store.async_load() or {}
         raw = data.get("items") or []
         self.items = {i["id"]: i for i in raw if isinstance(i, dict) and "id" in i}
+        raw_chats = data.get("chats") or []
+        self.chats = {c["id"]: c for c in raw_chats if isinstance(c, dict) and "id" in c}
         self._loaded = True
-        _LOGGER.debug("Loaded %d feed items", len(self.items))
+        _LOGGER.debug("Loaded %d feed items, %d chats", len(self.items), len(self.chats))
 
     async def async_save(self) -> None:
-        await self._store.async_save({"items": list(self.items.values())})
+        await self._store.async_save({
+            "items": list(self.items.values()),
+            "chats": list(self.chats.values()),
+        })
+
+    # ---------- chat sessions（AI 對話面板） ----------
+
+    CHAT_MAX_SESSIONS = 50
+    CHAT_MAX_MESSAGES = 200
+
+    def create_chat(self, title: str, seeded_from: Optional[str] = None,
+                    now: Optional[datetime] = None) -> dict:
+        now = now or dt_util.now()
+        chat = {
+            "id": "chat-" + _new_id(),
+            "title": title or "新對話",
+            "created_at": now.isoformat(),
+            "updated_at": now.isoformat(),
+            "seeded_from": seeded_from,
+            "messages": [],
+            "preview": "",
+        }
+        self.chats[chat["id"]] = chat
+        self._trim_chats()
+        return chat
+
+    def list_chats(self) -> list[dict]:
+        return sorted(self.chats.values(),
+                      key=lambda c: c.get("updated_at") or "", reverse=True)
+
+    def get_chat(self, chat_id: str) -> Optional[dict]:
+        return self.chats.get(chat_id)
+
+    def add_chat_message(self, chat_id: str, role: str, content: str,
+                         now: Optional[datetime] = None) -> Optional[dict]:
+        chat = self.chats.get(chat_id)
+        if chat is None:
+            return None
+        now = now or dt_util.now()
+        msgs = chat.setdefault("messages", [])
+        msgs.append({"role": role, "content": content, "ts": now.isoformat()})
+        if len(msgs) > self.CHAT_MAX_MESSAGES:
+            chat["messages"] = msgs[-self.CHAT_MAX_MESSAGES:]
+        chat["updated_at"] = now.isoformat()
+        if role == "user":
+            chat["preview"] = content[:60]
+        return chat
+
+    def delete_chat(self, chat_id: str) -> bool:
+        return self.chats.pop(chat_id, None) is not None
+
+    def _trim_chats(self) -> None:
+        excess = len(self.chats) - self.CHAT_MAX_SESSIONS
+        if excess > 0:
+            ordered = sorted(self.chats.values(),
+                             key=lambda c: c.get("updated_at") or "")
+            for chat in ordered[:excess]:
+                del self.chats[chat["id"]]
 
     # ---------- helpers ----------
 
