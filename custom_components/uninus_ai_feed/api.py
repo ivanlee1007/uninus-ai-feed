@@ -26,6 +26,7 @@ from .const import (
     DOMAIN,
     WS_CHAT_CREATE,
     WS_CHAT_LIST,
+    WS_CHAT_RESOLVE_PROPOSAL,
     WS_CHAT_SEND,
     WS_EXECUTE_ACTION,
     WS_LIST,
@@ -45,7 +46,7 @@ from .runtime import (
     hermes_chat,
     hermes_post,
 )
-from .validation import service_allowed
+from .validation import extract_proposals, service_allowed
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -283,7 +284,13 @@ def async_setup(hass: HomeAssistant) -> None:
                 ok, content = await hermes_chat(hass, chat["id"], messages)
                 seeded = ok
                 if ok and content:
-                    store.add_chat_message(chat["id"], "assistant", content)
+                    proposals, cleaned = extract_proposals(content)
+                    for p in proposals:
+                        store.add_chat_proposal(chat["id"], p["service"], p["target"],
+                                                p["label"], p["reason"])
+                    cleaned = cleaned.strip()
+                    store.add_chat_message(chat["id"], "assistant",
+                                           cleaned or "（設備操作提議見下方卡片）")
                 elif not ok:
                     detail = f"（Hermes 前置寫入失敗：{content[:120]}）"
         if item is not None:
@@ -322,16 +329,102 @@ def async_setup(hass: HomeAssistant) -> None:
                 messages.append({"role": m.get("role"),
                                  "content": m.get("content", "")})
             ok, content = await hermes_chat(hass, chat["id"], messages)
-            if not ok:
+            n_props = 0
+            if ok:
+                proposals, cleaned = extract_proposals(content)
+                for p in proposals:
+                    store.add_chat_proposal(chat["id"], p["service"], p["target"],
+                                            p["label"], p["reason"])
+                n_props = len(proposals)
+                cleaned = cleaned.strip()
+                content = cleaned or ("（設備操作提議見下方卡片）" if proposals else content)
+            else:
                 content = f"（agent 回應失敗：{content[:160]}）"
             store.add_chat_message(chat["id"], "assistant", content)
             await store.async_save()
             hass.bus.async_fire("uninus_ai_feed_chat_done", {
                 "session_id": chat["id"], "ok": ok, "content": content,
+                "proposals": n_props,
             })
 
         hass.async_create_background_task(_run(), f"{DOMAIN}_chat_{chat['id']}")
         connection.send_result(msg["id"], {"status": "processing", "session_id": chat["id"]})
+
+    @websocket_api.websocket_command({
+        vol.Required("type"): WS_CHAT_RESOLVE_PROPOSAL,
+        vol.Required("session_id"): str,
+        vol.Required("proposal_id"): str,
+        vol.Required("decision"): str,
+    })
+    @websocket_api.async_response
+    async def ws_chat_resolve_proposal(hass: Any, connection: Any, msg: dict) -> None:
+        """確認模式：使用者確認／拒絕 agent 提議的設備操作。
+
+        確認時走與 execute_action 同款安全驗證：管理員限定、allowlist（含
+        denylist）、實體存在、按執行時重驗證。Chat 提議沒有 feed 項目的
+        entity_refs 約束（那是 feed 專屬檢查）。
+        """
+        if not _connection_is_admin(connection):
+            connection.send_error(msg["id"], "admin_required",
+                                  "管理員限定：只有管理員可確認執行設備操作")
+            return
+        decision = msg["decision"]
+        if decision not in ("confirm", "reject"):
+            connection.send_error(msg["id"], "bad_decision",
+                                  "decision 必須是 confirm 或 reject")
+            return
+        store = get_store(hass)
+        chat = store.get_chat(msg["session_id"])
+        if chat is None:
+            connection.send_error(msg["id"], "not_found", "找不到對話 session")
+            return
+        prop = store.get_proposal(msg["session_id"], msg["proposal_id"])
+        if prop is None:
+            connection.send_error(msg["id"], "not_found", "找不到提議")
+            return
+        if prop.get("status") != "pending":
+            connection.send_error(msg["id"], "resolved",
+                                  f"提議已處理（{prop.get('status')}）")
+            return
+        actor = _connection_actor(connection)
+        if decision == "reject":
+            store.resolve_proposal(msg["session_id"], msg["proposal_id"],
+                                   "rejected", actor, "使用者拒絕")
+            await store.async_save()
+            connection.send_result(msg["id"], {"ok": True, "status": "rejected"})
+            return
+        # confirm — 重驗證＋執行（安全模型鏡像 execute_action）
+        opts = get_options(hass)
+        allowlist = get_allowlist(opts)
+        service = prop.get("service", "")
+        target = prop.get("target", "")
+        if not service_allowed(service, allowlist):
+            store.resolve_proposal(msg["session_id"], msg["proposal_id"], "failed",
+                                   actor, f"服務 {service} 不在白名單，已拒絕")
+            await store.async_save()
+            connection.send_error(msg["id"], "denied", f"服務 {service} 不在白名單，已拒絕")
+            return
+        if hass.states.get(target) is None:
+            store.resolve_proposal(msg["session_id"], msg["proposal_id"], "failed",
+                                   actor, f"實體 {target} 不存在，已拒絕")
+            await store.async_save()
+            connection.send_error(msg["id"], "no_entity", f"實體 {target} 不存在，已拒絕")
+            return
+        try:
+            domain, svc = service.split(".", 1)
+            await hass.services.async_call(domain, svc, {"entity_id": target},
+                                           blocking=True)
+        except Exception as exc:  # noqa: BLE001
+            store.resolve_proposal(msg["session_id"], msg["proposal_id"], "failed",
+                                   actor, f"執行失敗：{exc}")
+            await store.async_save()
+            connection.send_error(msg["id"], "call_failed", f"執行失敗：{exc}")
+            return
+        store.resolve_proposal(msg["session_id"], msg["proposal_id"], "executed", actor,
+                               f"確認「{prop.get('label')}」→ 呼叫 {service}({target}) 成功")
+        await store.async_save()
+        connection.send_result(msg["id"], {"ok": True, "status": "executed",
+                                           "service": service, "target": target})
 
     websocket_api.async_register_command(hass, ws_list)
     websocket_api.async_register_command(hass, ws_snapshot)
@@ -340,3 +433,4 @@ def async_setup(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_chat_list)
     websocket_api.async_register_command(hass, ws_chat_create)
     websocket_api.async_register_command(hass, ws_chat_send)
+    websocket_api.async_register_command(hass, ws_chat_resolve_proposal)

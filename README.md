@@ -2,6 +2,8 @@
 
 Home Assistant 自訂整合：讓 AI agent（[hermes-ha-addon](https://github.com/WolframRavenwolf/hermes-ha-addon)＋本地端 LLM）隨時把農場診斷與訊息寫入 HA，並經三層觸達使用者——**Lovelace 卡片**（管理面）、**瀏覽器級全域彈層**（任何頁面）、**鈴鐺**（跨重整）。支援已知悉/延後/還原/清除、AI 提議的設備控制（窄白名單＋確認框＋管理員＋按壓重驗證）、**回覆 AI（客制指示）**與**帶入 AI 對話**（多輪長對話 session）。
 
+**v0.5.0**（chat 內確認卡片——確認模式實作）：agent 在對話中提議設備操作時輸出 `uaf-proposal` 代碼塊，後端解析存為提議（綁 session、狀態 pending）；對話面板渲染提議卡＋「確認執行／拒絕」按鈕（管理員限定——非管理員只看到提示、沒有按鈕）。確認時走與 execute_action 同款安全驗證（allowlist 含 denylist、實體存在、按執行時重驗證），拒絕則記錄；提議狀態（已執行／已拒絕／失敗）顯示在卡上。新增 `extract_proposals` 純函數、chat 提議儲存（add/get/resolve＋上限 50）、`chat_resolve_proposal` WS 指令；系統提示教 agent 提議塊格式。110 式通過。
+
 **v0.4.1**（AI 對話面板資源自動註冊）：資源收斂擴展到對話面板模組——新增 `CARD_RESOURCE_PATHS` 清單（主 feed 卡片＋`uninus_ai_chat_panel.js`）、`_ours` 與收斂函數按路徑參數化、收斂與解除安裝移除都迭代清單。安裝後對話面板的 Lovelace resource 自動註冊（不需手動新增）。97 式通過。
 
 **v0.4.0**（AI 對話面板，方案 2）：HA 內建「AI 對話」面板——session 清單＋聊天視圖。

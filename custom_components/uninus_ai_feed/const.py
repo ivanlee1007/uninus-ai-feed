@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 DOMAIN = "uninus_ai_feed"
-VERSION = "0.4.1"
+VERSION = "0.5.0"
 
 # --- platforms / static assets ---
 STATIC_URL_PATH = "/uninus_ai_feed"
@@ -34,6 +34,7 @@ WS_START_CHAT = "uninus_ai_feed/start_chat"
 WS_CHAT_LIST = "uninus_ai_feed/chat_list"
 WS_CHAT_CREATE = "uninus_ai_feed/chat_create"
 WS_CHAT_SEND = "un***"
+WS_CHAT_RESOLVE_PROPOSAL = "un***"
 
 # --- events ---
 EVENT_ITEM = "uninus_ai_feed_event"          # op + item summary (module/card refresh)

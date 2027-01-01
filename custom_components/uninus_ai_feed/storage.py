@@ -59,6 +59,7 @@ class FeedStore:
 
     CHAT_MAX_SESSIONS = 50
     CHAT_MAX_MESSAGES = 200
+    CHAT_MAX_PROPOSALS = 50
 
     def create_chat(self, title: str, seeded_from: Optional[str] = None,
                     now: Optional[datetime] = None) -> dict:
@@ -70,6 +71,7 @@ class FeedStore:
             "updated_at": now.isoformat(),
             "seeded_from": seeded_from,
             "messages": [],
+            "proposals": [],
             "preview": "",
         }
         self.chats[chat["id"]] = chat
@@ -97,6 +99,57 @@ class FeedStore:
         if role == "user":
             chat["preview"] = content[:60]
         return chat
+
+    # --- chat 提議（確認模式：agent 提議設備操作、使用者確認後才執行） ---
+
+    def add_chat_proposal(self, chat_id: str, service: str, target: str,
+                          label: str, reason: str,
+                          now: Optional[datetime] = None) -> Optional[dict]:
+        chat = self.chats.get(chat_id)
+        if chat is None:
+            return None
+        now = now or dt_util.now()
+        props = chat.setdefault("proposals", [])
+        prop = {
+            "id": "prop-" + uuid.uuid4().hex[:10],
+            "service": service,
+            "target": target,
+            "label": label,
+            "reason": reason,
+            "status": "pending",
+            "created_at": now.isoformat(),
+            "resolved_at": None,
+            "actor": None,
+            "result": "",
+        }
+        props.append(prop)
+        if len(props) > self.CHAT_MAX_PROPOSALS:
+            chat["proposals"] = props[-self.CHAT_MAX_PROPOSALS:]
+        return prop
+
+    def get_proposal(self, chat_id: str, proposal_id: str) -> Optional[dict]:
+        chat = self.chats.get(chat_id)
+        if chat is None:
+            return None
+        return next((p for p in chat.get("proposals", [])
+                     if p.get("id") == proposal_id), None)
+
+    def resolve_proposal(self, chat_id: str, proposal_id: str, status: str,
+                         actor: str, result: str = "",
+                         now: Optional[datetime] = None) -> Optional[dict]:
+        chat = self.chats.get(chat_id)
+        if chat is None:
+            return None
+        prop = next((p for p in chat.get("proposals", [])
+                     if p.get("id") == proposal_id), None)
+        if prop is None:
+            return None
+        now = now or dt_util.now()
+        prop["status"] = status
+        prop["resolved_at"] = now.isoformat()
+        prop["actor"] = actor
+        prop["result"] = (result or "")[:300]
+        return prop
 
     def delete_chat(self, chat_id: str) -> bool:
         return self.chats.pop(chat_id, None) is not None

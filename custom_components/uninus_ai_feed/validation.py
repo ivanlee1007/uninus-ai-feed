@@ -11,6 +11,8 @@ Security model (design decision H + safety section of docs/DESIGN.md):
 """
 from __future__ import annotations
 
+import json
+import re
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -46,6 +48,46 @@ def service_allowed(service: str, allowlist: list[str]) -> bool:
     if any(service.startswith(p) or service == p.rstrip(".") for p in DENYLIST_PREFIXES):
         return False
     return any(_fnmatch(service, p) for p in allowlist)
+
+
+# agent 在 chat 中提議設備操作的標記代碼塊（```uaf-proposal {json}```）。
+_PROPOSAL_RE = re.compile(r"```uaf-proposal\s*(.*?)```", re.DOTALL)
+
+
+def extract_proposals(content: str) -> tuple[list[dict], str]:
+    """從 assistant 文字抽出 agent 提議的 ```uaf-proposal 代碼塊。
+
+    回傳 (proposals, cleaned_text)：每個 proposal 為 {service, target, label,
+    reason}；cleaned_text 為移除有效提議塊後的原文（格式瑕疵的塊原樣保留、讓
+    使用者看得見）。純函數——呼叫端負責儲存提議、並在執行時重驗證。
+    """
+    if not content or "```uaf-proposal" not in content:
+        return [], content
+    proposals: list[dict] = []
+
+    def _grab(m) -> str:
+        raw = m.group(1).strip()
+        try:
+            data = json.loads(raw)
+        except (ValueError, TypeError):
+            return m.group(0)
+        if not isinstance(data, dict):
+            return m.group(0)
+        service = str(data.get("service") or "").strip()
+        target = str(data.get("target") or "").strip()
+        if not service or "." not in service or not target:
+            return m.group(0)
+        proposals.append({
+            "service": service,
+            "target": target,
+            "label": str(data.get("label") or "").strip() or f"{service} → {target}",
+            "reason": str(data.get("reason") or "").strip(),
+        })
+        return ""
+
+    cleaned = _PROPOSAL_RE.sub(_grab, content)
+    cleaned = re.sub(r"\n{3,}", "\n\n", cleaned).strip()
+    return proposals, cleaned
 
 
 def validate_actions(actions: Any, entity_refs: list[str], allowlist: list[str]) -> list[dict]:
