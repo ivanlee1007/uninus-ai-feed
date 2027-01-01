@@ -5,7 +5,7 @@
 // （uninus_ai_feed_md.js，dynamic import + 純文字 fallback）、重渲染期間
 // 的焦點/彈窗滾動保存（family 慣例，源自 device-monitor-center v0.8.3/0.8.13）。
 const CARD_TAG = "uninus-ai-feed-card";
-const CARD_VERSION = "0.12.1";
+const CARD_VERSION = "0.12.2";
 const EV = "uninus_ai_feed_event";
 const SEV_LABEL = { critical: "緊急", warning: "警告", info: "資訊" };
 const CAT_LABEL = { irrigation: "灌溉", climate: "環境", device: "設備", pest: "病蟲害", insight: "AI 洞察", system: "系統" };
@@ -296,7 +296,7 @@ class UninusAiFeedCard extends HTMLElement {
     const t = document.createElement("div");
     t.className = "afc-toast";
     t.textContent = msg;
-    this.shadowRoot.body.appendChild(t);
+    this.shadowRoot.appendChild(t);
     setTimeout(() => { t.classList.add("out"); setTimeout(() => t.remove(), 400); }, 3200);
   }
 
@@ -855,7 +855,7 @@ class UninusAiFeedCard extends HTMLElement {
     if (this.shadowRoot.querySelector("style")) return;
     const st = document.createElement("style");
     st.textContent = `
-:host{display:block}
+:host{display:block;position:relative}
 .afc{--card-br:rgba(120,140,170,.35);--soft:rgba(120,140,170,.1);position:relative;
   background:var(--card-background-color,#fff);color:var(--primary-text-color,#1c2430);
   border-radius:var(--card-border-radius,12px);box-shadow:var(--card-box-shadow,0 2px 8px rgba(0,0,0,.12));

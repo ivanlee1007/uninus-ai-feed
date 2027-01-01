@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 DOMAIN = "uninus_ai_feed"
-VERSION = "0.12.1"
+VERSION = "0.12.2"
 
 # --- 多農場綁定（v0.11.0 選項 B：config subentries）---
 # 一個 config entry＝共用 AI 後端＋全域設定；每個農場＝一條 "farm" subentry。

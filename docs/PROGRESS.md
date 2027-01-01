@@ -632,3 +632,13 @@ root（home-assistant→…→hui-grid-section），BFS 須穿透最底層；重
 **測試**：170 passed；node --check OK ×2；繁中閘門 CLEAN ×4。
 
 **部署**：透過 Marketplace。本版含後端變更（api.py 發事件）——要 HA 重啟才生效；面板變更（chat_panel.js）要硬重新整理才生效。
+
+### 補記十二（v0.12.2「帶入 AI 對話」按鈕 `_toast` 崩潰熱修，2027-01-02）
+
+**問題**：使用者反覆回報按「帶入 AI 對話」按鈕會卡在「帶入中…」、等 60 秒以上也沒建立對話。這次直接在瀏覽器操作真實按鈕重現（不是只 WS 直測 chat_create）：點擊處理常式設 `_chatPending`、把按鈕改成「帶入中…」後呼叫 `_toast` 提示——但 `_toast` 呼叫 `this.shadowRoot.body.appendChild(t)`，ShadowRoot 是 DocumentFragment、沒有 `.body` 屬性（值是 undefined），`undefined.appendChild` 丟出 `TypeError: Cannot read properties of undefined (reading 'appendChild')`。這行在 `try` 區塊與 `chat_create` 之前，例外直接中斷處理常式→`chat_create` 從未發送→沒建立對話→`_chatPending` 沒清除→按鈕永久卡死（`_chatPending` 守衛也擋住重壓）。Git 追溯：這個 `_toast` 寫法自卡片首個實作（83de65e）就存在——toast 從未成功顯示、按鈕流程被它攔在 `chat_create` 之前。前幾輪判定的「本地 LLM 時好時壞」只是 WS 直測 chat_create 看到的現象；真正的斷點於這個前端例外。
+
+**修復**：`_toast` 改用 `this.shadowRoot.appendChild(t)`；`:host` 加 `position:relative`，讓 absolute 定位的 toast 錨定卡片（彈層 mask 是 `position:fixed`、不受影響）。
+
+**驗證**：在瀏覽器把 `_toast` 換成修復版後按按鈕——chat_create 正確發送（chat_list 2→3、對話建立）、toast 無例外、元素正確渲染。170 passed。版本 0.12.2。
+
+**部署**：純前端（feed_card.js）。透過 Marketplace 部署＋使用者硬重新整理（取 ?v=0.12.2 新 JS）即生效、不用重啟 HA。
