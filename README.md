@@ -2,6 +2,11 @@
 
 Home Assistant 自訂整合：讓 AI agent（[hermes-ha-addon](https://github.com/WolframRavenwolf/hermes-ha-addon)＋本地端 LLM）隨時把農場診斷與訊息寫入 HA，並經三層觸達使用者——**Lovelace 卡片**（管理面）、**瀏覽器級全域彈層**（任何頁面）、**鈴鐺**（跨重整）。支援已知悉/延後/還原/清除、AI 提議的設備控制（窄白名單＋確認框＋管理員＋按壓重驗證）、**回覆 AI（客制指示）**與**帶入 AI 對話**（多輪長對話 session）。
 
+**v0.3.6**（送達逾時策略 C）：送達逾時不再標 failed——維持 processing 延後結案。add-on
+冷啟動時第一則可能 120s 內回不來，但 server 端其實還在處理、之後會回報；舊邏輯會立即標
+failed（錯殺）。現在逾時（TimeoutError 等）維持 processing、agent 回報時 post_message 正常
+結案；其他失敗（連線拒絕、非 200）仍標 failed。80 式通過。
+
 **v0.3.5**（reload bug 修復）：entry reload 後六支服務不再消失。根因（§七 bugs-1）：
 `async_unload_entry` 移除服務後，`async_setup_entry` 因 static path 重複註冊（aiohttp 重複加
 同一條路由拋錯）而中斷、服務來不及重註冊（WS 指令因 unload 永不註銷而存活、狀態仍顯示

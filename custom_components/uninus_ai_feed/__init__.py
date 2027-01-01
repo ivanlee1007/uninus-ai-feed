@@ -598,6 +598,17 @@ def _make_clear(hass: HomeAssistant):
     return handle
 
 
+def _delivery_timed_out(text: str) -> bool:
+    """判斷 hermes_post 錯誤文字是否為逾時（v0.3.6 選項 C）。
+
+    hermes_post 錯誤回傳格式為「{例外型別名}: {訊息}」；逾時型別名
+    （TimeoutError／ServerTimeoutError／ConnectionTimeoutError／SocketTimeoutError）
+    都含「Timeout」。只檢查型別名部分（第一個冒號之前），避免訊息內文恰好
+    出現 timeout 字樣被誤判。
+    """
+    return "Timeout" in text.split(":", 1)[0]
+
+
 def _make_request(hass: HomeAssistant):
     async def handle(call: ServiceCall) -> dict:
         store: FeedStore = get_store(hass)
@@ -654,7 +665,14 @@ def _make_request(hass: HomeAssistant):
                     store.set_request_status(req["id"], "processing",
                                              "已送達 agent（HTTP 200），等待結果回報")
             elif not already_done:
-                store.set_request_status(req["id"], "failed", f"送達失敗：{text[:200]}")
+                if _delivery_timed_out(text):
+                    # v0.3.6 選項 C：逾時≠失敗——add-on 冷啟動可能 120s 內沒回，
+                    # 但 server 端其實還在處理、之後會回報。不標 failed、維持
+                    # processing；agent 若回報，post_message 正常結案（v0.3.3 已防終態覆寫）。
+                    store.set_request_status(req["id"], "processing",
+                                             f"送達逾時（agent 可能仍在處理，回報時結案）：{text[:160]}")
+                else:
+                    store.set_request_status(req["id"], "failed", f"送達失敗：{text[:200]}")
             await store.async_save()
             fire_item_event(hass, "request_status", req, store)
 
