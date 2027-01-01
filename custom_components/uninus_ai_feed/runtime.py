@@ -355,10 +355,13 @@ async def hermes_chat_stream(hass: HomeAssistant, session_id: Optional[str],
                         if delta is None:
                             continue
                         parts.append(delta)
+                        joined = "".join(parts)
+                        if not joined:
+                            continue  # 思考期空累積不發事件（前端思考氣泡多留一下）
                         now = loop.time()
                         if now - last_emit >= 0.12:
                             last_emit = now
-                            await on_text("".join(parts))
+                            await on_text(joined)
                     if done:
                         break
                 full = "".join(parts)

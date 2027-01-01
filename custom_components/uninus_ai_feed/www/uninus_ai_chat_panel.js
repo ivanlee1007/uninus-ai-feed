@@ -15,8 +15,10 @@
 // 走 chat_delete WS 指令；刪除當前 session 後回到空狀態由 _refresh 重選。
 // v0.9.0：SSE 串流——chat_chunk 事件（累計值、節流）增量渲染氣泡；chat_done
 // 仍為權威結案（整棵刷新＋持久化）；串流氣泡跟底僅在已黏底時（不拉走歷史閱讀）。
+// v0.9.1：空累積不發事件／不動 DOM——思考期不再提前換成空氣泡（實機實測
+// agent 思考期可達 5s＋，空氣泡會被誤判凍結）。
 const CARD_TAG = "uninus-ai-chat-panel";
-const CARD_VERSION = "0.9.0";
+const CARD_VERSION = "0.9.1";
 const EV_CHAT_DONE = "uninus_ai_feed_chat_done";
 const EV_CHAT_CHUNK = "uninus_ai_feed_chat_chunk";
 // 提議狀態膠囊（文字、樣式類名）
@@ -172,6 +174,7 @@ class UninusAiChatPanel extends HTMLElement {
   _onChatChunk(_ev) {
     const d = _ev && _ev.data;
     if (!d || d.session_id !== this._activeId) return;
+    if (!d.text) return;  // v0.9.1：空累積不動 DOM（思考氣泡留到有字再換）
     const root = this.shadowRoot;
     const msgs = root && root.querySelector(".aichat-messages");
     if (!msgs) return;
