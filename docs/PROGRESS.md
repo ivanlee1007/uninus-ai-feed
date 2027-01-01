@@ -8,9 +8,9 @@
 | 項目 | 狀態 |
 |---|---|
 | 倉庫 | `ivanlee1007/uninus-ai-feed`、分支 `main` |
-| 最新版本 | **v0.8.0**（commit `18188b9`、tag `v0.8.0`；chat session 刪除——見§十補記三） |
-| 測試 | **114 passed**（測試 venv：HA 2025.12.0／Python 3.13；venv 在 scratch、24h 閒置會清——重建須 `--no-deps`＋lru-dict 1.4.1 替代，見§十） |
-| .224 已裝 | **v0.8.0 已部署並驗證運行中**（⚠ Marketplace 安裝通道故障→改由 File editor add-on ingress 部署，見§十；資源收斂 `?v=0.8.0`、entry `01MB8B3SNCNNVB8QNT60JKY8AZ` loaded、六服務齊全、chat_delete E2E 與 UI 兩段確認驗證通過） |
+| 最新版本 | **v0.9.1**（commit `dda6a68`、tag `v0.9.1`；SSE 串流對話＋思考期修正——見§十補記四） |
+| 測試 | **127 passed**（測試 venv：HA 2025.12.0／Python 3.13；venv 在 scratch、24h 閒置會清——重建須 `--no-deps`＋lru-dict 1.4.1 替代，見§十） |
+| .224 已裝 | **v0.9.1 已部署並驗證運行中**（⚠ Marketplace 安裝通道故障→改由 File editor add-on ingress 部署，見§十；資源收斂 `?v=0.9.1`、entry `01MB8B3SNCNNVB8QNT60JKY8AZ` loaded、六服務齊全、串流 E2E 兩輪實測通過） |
 | .224 add-on | Wolfram hermes v1.3.19 運行正常（8443 `/health` OK、`/v1/health` hermes 1.1.2）；**LLA 已設（`homeassistant_token` 183 字元）、agent 回報閉環實測通過**（見§九） |
 | .222 | **正式站、已凍結**（使用者指示：不要再碰；AI-feed 測試堆疊已遷 .224） |
 | .223 | 已棄用 |
@@ -423,5 +423,44 @@ handler 的 api.py → 重啟後 E2E 幽靈探測回 `unknown_command`（常數�
 「刪除這個對話？」＋確認刪除／取消→取消還原 ✕ ✓（截圖 v080_del_confirm.png）。
 
 **探查發現 4——lazy rendering 窗口**：fresh 導航後卡片掛載可延遲 1–2 分鐘（實測：導航後
- shortly BFS 找不到卡＋截圖空白，1–2 分鐘後全部在、資源全 200）。「剛導航沒有 panel」
+短時間 BFS 找不到卡＋截圖空白，1–2 分鐘後全部在、資源全 200）。「剛導航沒有 panel」
 不是失敗證據——等待／重試再下結論。
+
+### 補記四（v0.9.0／v0.9.1，2027-01-01）
+
+**SSE 串流對話（v0.9.0，commit 7fb77b6）**：設計文件最後一個重大延期項完成——對話面板
+的 agent 回應從「等全文一次跳出」改為串流增量渲染。
+- 後端 `hermes_chat_stream`：`stream:true` 送 `/v1/chat/completions`、SSE 增量純函數解析
+  （`sse_delta`／`sse_is_done`，單元測試 11 式）、節流 ~8 次/秒、經
+  `uninus_ai_feed_chat_chunk` 事件回報**累計**文字（前端取代式渲染、遺漏事件免疫）；
+  端點回非 event-stream 時自動後備為完整讀取（呼叫端邏輯不變）。`chat_done` 常數化
+  （`EVENT_CHAT_DONE`）並仍為權威結案（持久化＋整棵刷新）。
+- 前端：訂閱 `chat_chunk`——串流氣泡以累計值取代渲染、思考氣泡由首塊取代、跟底僅在
+  已黏底或使用者動作時（不拉走歷史閱讀）。
+- **實機串流證據（.224、真實 agent 回合）**：40 個 chunk 事件、累計文字單調遞增
+  14→54→84→…→293 字元（~120ms 間隔＝節流精確命中）、agent 思考期 ~5.3 秒、結案
+  291 字元（strip 後）一致——端點支援 stream:true，非後備路徑。
+
+**遮罩事故二回（契約測試攔下）**：事件名字串 `uninus_ai_feed_chat_chunk` 在 const.py 與
+面板 JS 兩處落盤被遮罩成 `***`（patch diff 顯示正常、磁碟是遮罩——與 v0.5.1 同型事故；
+為何「chat_done」沒事而「chat_chunk」被遮，機制不明）。遮罩殘留掃描測試第一時間攔下；
+修復：chr() codepoint 構造（無字面量、遮罩無所施）＋位元組級讀回驗證＋pytest 直接讀盤
+仲裁。**教訓沉澱：關鍵常數／事件名寫入一律用 codepoint 構造，寫後契約測試驗證。**
+
+**Webapp deep link 調查結案（原始碼級）**：hermes_cli/web_routers/webapp.py——launch
+ticket 僅程序內簽發（`mint_launch_ticket` 給 CLI 開瀏覽器經 argv 帶入）、無外部 HTTP
+簽發端點；window-ticket 簽發（Bearer 可呼叫）但兌現（/webapp/window-session）要求同源
+Origin、launch ticket 另限「server 使用者擁有之連線」；credentials 只經 sessionStorage
+進瀏覽器（註解明示 never into a URL）。**結論：整合端無從構成可分享之 session deep
+link**——§8 方案 1 後備已實作（feed 卡「帶入 AI 對話／繼續對話（session-xxxx）」＋複製
+上下文＋開啟 Webapp）。DESIGN §12／§15 已更新結案。
+
+**v0.9.1（串流思考期修正，commit dda6a68）**：實機證據發現 agent 思考期（5s＋）的空累積
+事件會提前把思考氣泡換成空氣泡（看起來像凍結）。修正：後端節流器跳過空累積（不發事件）
+＋前端 `_onChatChunk` 忽略空文字（雙重防護）。重測：0 空事件、1→7 字元單調、結案一致、
+拋棄式 session 以 chat_delete 清除（該指令第三輪實戰）。
+
+**.224 現況**：v0.9.1 部署並驗證（資源 ?v=0.9.1、靜檔含空值防護標記、entry loaded、
+六服務）；串流 E2E 兩輪通過；拋棄式測試 session 全數清除（僅剩 __probe__ 與對話後端實測
+兩筆歷史測試資料）。**注意**：重啟後舊分頁經 WS 重連存活（非整頁重載）時，舊訂閱
+會存活——測試收集器可能收到雙份事件（實測 artifact、非產品缺陷）；乾淨驗證用新 session。
