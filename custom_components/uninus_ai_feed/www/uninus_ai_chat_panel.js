@@ -5,9 +5,20 @@
 // v0.6.0：host 改固定高度（sections 檢視父層 auto 會使 height:100% 失效
 // → 卡片無限長高）；重渲染保留捲動位置／輸入焦點（僅黏底時跟底）；hass 更新去抖；
 // 側欄寬度可拖曳（180–520px、localStorage 持久、雙擊重設、方向鍵微調）。
+// v0.6.1：非黏底重渲染恢復原捲動像素位置。
+// v0.7.0：視覺升級（使用者核准 docs/mockups/ai-chat-panel-v0.2.html）——頁首品牌
+// 圖示＋狀態副標、訊息頭像＋時間戳、動態思考指示、提議卡狀態膠囊＋等寬碼框＋
+// ≥44px 觸控按鈕（決策 F）＋結案處理人／時間、session 相對時間、卡片化選取態。
 const CARD_TAG = "uninus-ai-chat-panel";
-const CARD_VERSION = "0.6.1";
+const CARD_VERSION = "0.7.0";
 const EV_CHAT_DONE = "uninus_ai_feed_chat_done";
+// 提議狀態膠囊（文字、樣式類名）
+const PROP_CHIP = {
+  pending: ["待確認", "pending"],
+  executed: ["✓ 已執行", "executed"],
+  rejected: ["✗ 已拒絕", "rejected"],
+  failed: ["✗ 執行失敗", "failed"],
+};
 
 class UninusAiChatPanel extends HTMLElement {
   constructor() {
@@ -81,6 +92,26 @@ class UninusAiChatPanel extends HTMLElement {
     this._poll = null;
     if (this._hassT) clearTimeout(this._hassT);
     this._hassT = null;
+  }
+
+  // ---------- 時間格式 ----------
+  // ISO（含時區偏移）→ HH:MM；不合格式回空字串（不顯示勝過顯示垃圾）
+  _fmtHM(iso) {
+    const m = String(iso || "").slice(11, 16);
+    return /^\d{2}:\d{2}$/.test(m) ? m : "";
+  }
+
+  // ISO → 相對時間（剛剛／N 分鐘前／N 小時前／N 天前／MM-DD）
+  _fmtRel(iso) {
+    if (!iso) return "";
+    const t = new Date(iso);
+    if (isNaN(t.getTime())) return String(iso).slice(5, 16).replace("T", " ");
+    const d = (Date.now() - t.getTime()) / 1000;
+    if (d < 60) return "剛剛";
+    if (d < 3600) return Math.floor(d / 60) + " 分鐘前";
+    if (d < 86400) return Math.floor(d / 3600) + " 小時前";
+    if (d < 604800) return Math.floor(d / 86400) + " 天前";
+    return String(iso).slice(5, 10);
   }
 
   // ---------- data ----------
@@ -173,21 +204,46 @@ class UninusAiChatPanel extends HTMLElement {
   }
 
   _proposalCard(s, p) {
+    const status = p.status || "pending";
     const card = document.createElement("div");
-    card.className = "aichat-prop st-" + (p.status || "pending");
-    const head = document.createElement("div");
+    card.className = "aichat-prop st-" + status;
+    // 頂列：圖示＋標題＋狀態膠囊
+    const top = document.createElement("div");
+    top.className = "aichat-prop-top";
+    const ico = document.createElement("span");
+    ico.className = "aichat-prop-ico";
+    ico.textContent = "⚡";
+    const head = document.createElement("b");
     head.className = "aichat-prop-head";
-    head.textContent = "⚡ 設備操作提議";
+    head.textContent = "設備操作提議";
+    const chip = document.createElement("span");
+    const chipDef = PROP_CHIP[status] || [status, "rejected"];
+    chip.className = "aichat-chip " + chipDef[1];
+    chip.textContent = chipDef[0];
+    top.appendChild(ico);
+    top.appendChild(head);
+    top.appendChild(chip);
+    card.appendChild(top);
+    // 標稱＋明細（服務／實體用等寬碼框）
     const label = document.createElement("div");
     label.className = "aichat-prop-label";
     label.textContent = p.label || "";
+    card.appendChild(label);
     const detail = document.createElement("div");
     detail.className = "aichat-prop-detail";
-    detail.textContent = p.service + " → " + p.target + (p.reason ? "（" + p.reason + "）" : "");
-    card.appendChild(head);
-    card.appendChild(label);
+    const code1 = document.createElement("code");
+    code1.textContent = p.service || "";
+    const arrow = document.createTextNode(" → ");
+    const code2 = document.createElement("code");
+    code2.textContent = p.target || "";
+    detail.appendChild(code1);
+    detail.appendChild(arrow);
+    detail.appendChild(code2);
+    if (p.reason) {
+      detail.appendChild(document.createTextNode("（" + p.reason + "）"));
+    }
     card.appendChild(detail);
-    if (p.status === "pending") {
+    if (status === "pending") {
       if (this._isAdmin) {
         const btns = document.createElement("div");
         btns.className = "aichat-prop-btns";
@@ -209,13 +265,47 @@ class UninusAiChatPanel extends HTMLElement {
         card.appendChild(note);
       }
     } else {
+      // 結案：處理人＋時間（actor／resolved_at 由後端 storage 記錄）
+      const verb = status === "executed" ? "確認" : "拒絕";
       const st = document.createElement("div");
       st.className = "aichat-prop-status";
-      const map = { executed: "✓ 已執行", rejected: "✗ 已拒絕", failed: "✗ 執行失敗" };
-      st.textContent = map[p.status] || p.status;
+      const who = p.actor || "—";
+      const when = this._fmtHM(p.resolved_at);
+      st.textContent = "由 " + who + (when ? " 於 " + when : "") + " " + verb;
       card.appendChild(st);
+      if (p.result) {
+        const rs = document.createElement("div");
+        rs.className = "aichat-prop-result";
+        rs.textContent = p.result;  // textContent — XSS-safe
+        card.appendChild(rs);
+      }
     }
     return card;
+  }
+
+  // 訊息列：頭像＋氣泡＋時間戳（v0.7.0）
+  _msgRow(role, content, iso) {
+    const row = document.createElement("div");
+    row.className = "aichat-msg " + (role === "user" ? "user" : "ai");
+    const ava = document.createElement("div");
+    ava.className = "aichat-ava";
+    ava.textContent = role === "user" ? "我" : "🌿";
+    const col = document.createElement("div");
+    col.className = "aichat-col";
+    const bubble = document.createElement("div");
+    bubble.className = "aichat-bubble";
+    bubble.textContent = content || "";  // textContent — XSS-safe
+    col.appendChild(bubble);
+    const hm = this._fmtHM(iso);
+    if (hm) {
+      const stamp = document.createElement("div");
+      stamp.className = "aichat-stamp";
+      stamp.textContent = hm;
+      col.appendChild(stamp);
+    }
+    row.appendChild(ava);
+    row.appendChild(col);
+    return row;
   }
 
   // ---------- render ----------
@@ -242,17 +332,37 @@ class UninusAiChatPanel extends HTMLElement {
     const wrap = document.createElement("div");
     wrap.className = "aichat";
 
-    // 頂部列
+    // 頁首：品牌圖示＋標題＋狀態副標（連線、對話數）
     const head = document.createElement("div");
     head.className = "aichat-head";
-    const title = document.createElement("div");
+    const logo = document.createElement("div");
+    logo.className = "aichat-logo";
+    logo.textContent = "🌿";
+    const ht = document.createElement("div");
+    ht.className = "aichat-ht";
+    const title = document.createElement("b");
     title.className = "aichat-title";
     title.textContent = (this._config && this._config.title) || "AI 對話";
+    const sub = document.createElement("span");
+    sub.className = "aichat-sub";
+    const dot = document.createElement("i");
+    const online = !!(this._hass && this._hass.connection && this._hass.connection.connected);
+    dot.className = "aichat-dot " + (online ? "on" : "off");
+    sub.appendChild(dot);
+    sub.appendChild(document.createTextNode(
+      (online ? "已連線" : "離線") +
+      (this._sessions.length ? "・" + this._sessions.length + " 個對話" : "")));
+    ht.appendChild(title);
+    ht.appendChild(sub);
+    const spacer = document.createElement("div");
+    spacer.className = "aichat-spacer";
     const newBtn = document.createElement("button");
     newBtn.className = "aichat-new";
     newBtn.textContent = "＋ 新對話";
     newBtn.addEventListener("click", () => this._newChat());
-    head.appendChild(title);
+    head.appendChild(logo);
+    head.appendChild(ht);
+    head.appendChild(spacer);
     head.appendChild(newBtn);
     wrap.appendChild(head);
 
@@ -260,7 +370,7 @@ class UninusAiChatPanel extends HTMLElement {
     const body = document.createElement("div");
     body.className = "aichat-body";
 
-    // 側欄：session 清單
+    // 側欄：session 清單（卡片化項目＋相對時間）
     const sidebar = document.createElement("div");
     sidebar.className = "aichat-sessions";
     // 寬度：拖曳結果以 inline 優先；窄屏（≤640px）交由 CSS 固定 120px
@@ -287,7 +397,7 @@ class UninusAiChatPanel extends HTMLElement {
       p.textContent = s.preview || ((s.messages && s.messages.length) ? "（有訊息）" : "");
       const time = document.createElement("div");
       time.className = "aichat-session-time";
-      time.textContent = String(s.updated_at || "").slice(5, 16).replace("T", " ");
+      time.textContent = this._fmtRel(s.updated_at);
       item.appendChild(t);
       item.appendChild(p);
       item.appendChild(time);
@@ -313,7 +423,16 @@ class UninusAiChatPanel extends HTMLElement {
     if (s) {
       const ch = document.createElement("div");
       ch.className = "aichat-chat-head";
-      ch.textContent = s.title || "新對話";
+      const chTitle = document.createElement("b");
+      chTitle.textContent = s.title || "新對話";
+      ch.appendChild(chTitle);
+      const nMsgs = (s.messages || []).length;
+      if (nMsgs) {
+        const chCount = document.createElement("span");
+        chCount.className = "aichat-chat-count";
+        chCount.textContent = nMsgs + " 則訊息";
+        ch.appendChild(chCount);
+      }
       chat.appendChild(ch);
 
       const msgs = document.createElement("div");
@@ -326,20 +445,23 @@ class UninusAiChatPanel extends HTMLElement {
         msgs.appendChild(em);
       }
       for (const m of list) {
-        const row = document.createElement("div");
-        row.className = "aichat-msg " + (m.role === "user" ? "user" : "ai");
-        const bubble = document.createElement("div");
-        bubble.className = "aichat-bubble";
-        bubble.textContent = m.content || "";  // textContent — XSS-safe
-        row.appendChild(bubble);
-        msgs.appendChild(row);
+        msgs.appendChild(this._msgRow(m.role, m.content, m.ts));
       }
       if (this._pending.has(s.id)) {
+        // 思考中：動態三段點指示
         const row = document.createElement("div");
         row.className = "aichat-msg ai";
+        const ava = document.createElement("div");
+        ava.className = "aichat-ava";
+        ava.textContent = "🌿";
         const bubble = document.createElement("div");
-        bubble.className = "aichat-bubble thinking";
-        bubble.textContent = "農場助理正在思考…";
+        bubble.className = "aichat-bubble typing";
+        for (let i = 0; i < 3; i++) bubble.appendChild(document.createElement("i"));
+        const tl = document.createElement("span");
+        tl.className = "aichat-typing-label";
+        tl.textContent = "農場助理正在思考…";
+        bubble.appendChild(tl);
+        row.appendChild(ava);
         row.appendChild(bubble);
         msgs.appendChild(row);
       }
@@ -349,7 +471,7 @@ class UninusAiChatPanel extends HTMLElement {
       }
       chat.appendChild(msgs);
 
-      // 輸入框
+      // 輸入框（送出圖示、≥44px 觸控目標）
       const comp = document.createElement("div");
       comp.className = "aichat-composer";
       const ta = document.createElement("textarea");
@@ -362,7 +484,7 @@ class UninusAiChatPanel extends HTMLElement {
       });
       const send = document.createElement("button");
       send.className = "aichat-send";
-      send.textContent = "送出";
+      send.textContent = "➤ 送出";
       send.addEventListener("click", () => this._send());
       comp.appendChild(ta);
       comp.appendChild(send);
@@ -459,24 +581,39 @@ class UninusAiChatPanel extends HTMLElement {
   border-radius:var(--card-border-radius,12px);box-shadow:var(--card-box-shadow,0 2px 8px rgba(0,0,0,.12));
   overflow:hidden;font:13px/1.55 system-ui,-apple-system,"Segoe UI","Noto Sans TC",sans-serif}
 .aichat.resizing{user-select:none;cursor:col-resize}
-.aichat-head{display:flex;align-items:center;justify-content:space-between;gap:10px;
-  padding:12px 16px;border-bottom:1px solid var(--br);flex:none}
-.aichat-title{font-size:15px;font-weight:700}
-.aichat-new{padding:6px 14px;border-radius:999px;border:1px solid var(--primary-color,#058946);
+/* 頁首：圖示＋標題＋狀態副標 */
+.aichat-head{display:flex;align-items:center;gap:10px;
+  padding:10px 16px;border-bottom:1px solid var(--br);flex:none}
+.aichat-logo{width:32px;height:32px;border-radius:10px;background:var(--primary-color,#058946);
+  color:#fff;display:flex;align-items:center;justify-content:center;font-size:16px;flex:none}
+.aichat-ht{display:flex;flex-direction:column;gap:1px;min-width:0}
+.aichat-title{font-size:14.5px}
+.aichat-sub{font-size:11px;opacity:.65;display:flex;align-items:center;gap:5px}
+.aichat-dot{width:7px;height:7px;border-radius:50%;display:inline-block;flex:none}
+.aichat-dot.on{background:var(--success-color,#2e7d32)}
+.aichat-dot.off{background:#9e9e9e}
+.aichat-spacer{flex:1}
+.aichat-new{padding:7px 15px;border-radius:999px;border:1px solid var(--primary-color,#058946);
   background:var(--primary-color,#058946);color:#fff;font-size:12.5px;font-weight:600;cursor:pointer}
 .aichat-new:hover{opacity:.9}
 .aichat-body{display:flex;flex:1;min-height:0}
-.aichat-sessions{width:260px;flex:0 0 260px;border-right:1px solid var(--br);overflow-y:auto;background:var(--soft)}
-.aichat-session{padding:11px 14px;border-bottom:1px solid var(--br);cursor:pointer}
+/* 側欄：卡片化 session 項目 */
+.aichat-sessions{width:260px;flex:0 0 260px;border-right:1px solid var(--br);
+  overflow-y:auto;background:var(--soft);padding:6px}
+.aichat-session{padding:9px 11px;border-radius:10px;cursor:pointer;margin-bottom:2px}
 .aichat-session:hover{background:var(--card-background-color,#fff)}
-.aichat-session.active{background:var(--card-background-color,#fff);box-shadow:inset 3px 0 0 var(--primary-color,#058946)}
-.aichat-session-title{font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.aichat-session-preview{font-size:11.5px;opacity:.7;margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.aichat-session.active{background:var(--card-background-color,#fff);
+  box-shadow:inset 3px 0 0 var(--primary-color,#058946),0 1px 3px rgba(15,23,42,.08)}
+.aichat-session-title{font-size:12.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.aichat-session-preview{font-size:11px;opacity:.7;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .aichat-session-time{font-size:10.5px;opacity:.5;margin-top:3px}
 .aichat-chat{flex:1;display:flex;flex-direction:column;min-width:0}
-.aichat-chat-head{padding:11px 16px;border-bottom:1px solid var(--br);font-size:14px;font-weight:700;flex:none}
+.aichat-chat-head{padding:9px 16px;border-bottom:1px solid var(--br);flex:none;
+  display:flex;align-items:baseline;gap:8px}
+.aichat-chat-head b{font-size:13.5px}
+.aichat-chat-count{font-size:11px;opacity:.55}
 .aichat-messages{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;
-  padding:16px;display:flex;flex-direction:column;gap:12px}
+  padding:16px;display:flex;flex-direction:column;gap:14px}
 .aichat-messages::-webkit-scrollbar,.aichat-sessions::-webkit-scrollbar{width:8px}
 .aichat-messages::-webkit-scrollbar-thumb,.aichat-sessions::-webkit-scrollbar-thumb{
   background:var(--br);border-radius:4px}
@@ -487,42 +624,77 @@ class UninusAiChatPanel extends HTMLElement {
 .aichat-resizer:hover::after,.aichat-resizer.dragging::after{
   background:var(--primary-color,#058946);opacity:.55}
 .aichat-resizer:focus-visible{outline:2px solid var(--primary-color,#058946);outline-offset:-2px}
-.aichat-msg{display:flex;max-width:85%}
-.aichat-msg.user{align-self:flex-end}
+/* 訊息：頭像＋氣泡＋時間戳 */
+.aichat-msg{display:flex;gap:9px;max-width:85%}
+.aichat-msg.user{align-self:flex-end;flex-direction:row-reverse}
 .aichat-msg.ai{align-self:flex-start}
-.aichat-bubble{border-radius:13px;padding:9px 13px;font-size:12.5px;line-height:1.6;
+.aichat-ava{width:28px;height:28px;border-radius:50%;flex:none;display:flex;align-items:center;
+  justify-content:center;font-size:13px;margin-top:2px}
+.aichat-msg.user .aichat-ava{background:var(--primary-color,#058946);color:#fff;font-size:11.5px;font-weight:700}
+.aichat-msg.ai .aichat-ava{background:var(--soft);border:1px solid var(--br)}
+.aichat-col{display:flex;flex-direction:column;gap:3px;min-width:0}
+.aichat-msg.user .aichat-col{align-items:flex-end}
+.aichat-bubble{border-radius:14px;padding:9px 13px;font-size:12.5px;line-height:1.6;
   white-space:pre-wrap;word-break:break-word}
-.aichat-msg.user .aichat-bubble{background:var(--primary-color,#058946);color:#fff;border-bottom-right-radius:4px}
-.aichat-msg.ai .aichat-bubble{background:var(--soft);border-bottom-left-radius:4px}
-.aichat-bubble.thinking{opacity:.7;font-style:italic}
-.aichat-composer{display:flex;gap:9px;align-items:flex-end;border-top:1px solid var(--br);padding:12px 16px;flex:none}
+.aichat-msg.user .aichat-bubble{background:var(--primary-color,#058946);color:#fff;border-bottom-right-radius:5px}
+.aichat-msg.ai .aichat-bubble{background:var(--soft);border:1px solid var(--br);border-bottom-left-radius:5px}
+.aichat-stamp{font-size:10px;opacity:.5}
+/* 思考中：動態三段點 */
+.aichat-bubble.typing{display:inline-flex;gap:4px;align-items:center;padding:11px 14px}
+.aichat-bubble.typing i{width:6px;height:6px;border-radius:50%;background:currentColor;
+  opacity:.3;animation:uafBlink 1.2s infinite}
+.aichat-bubble.typing i:nth-child(2){animation-delay:.2s}
+.aichat-bubble.typing i:nth-child(3){animation-delay:.4s}
+@keyframes uafBlink{0%,60%,100%{opacity:.25}30%{opacity:1}}
+.aichat-typing-label{font-size:11px;opacity:.7;margin-left:6px}
+/* 輸入區 */
+.aichat-composer{display:flex;gap:9px;align-items:flex-end;border-top:1px solid var(--br);
+  padding:11px 16px;flex:none}
 .aichat-ta{flex:1;resize:none;border:1px solid var(--br);background:var(--soft);color:inherit;
-  border-radius:11px;padding:9px 12px;font:inherit;font-size:12.5px;min-height:40px;max-height:120px}
-.aichat-ta:focus{outline:none;border-color:var(--primary-color,#058946)}
+  border-radius:12px;padding:10px 13px;font:inherit;font-size:12.5px;min-height:44px;max-height:120px}
+.aichat-ta:focus{outline:none;border-color:var(--primary-color,#058946);background:var(--card-background-color,#fff)}
 .aichat-send{border:1px solid var(--primary-color,#058946);background:var(--primary-color,#058946);color:#fff;
-  border-radius:10px;padding:9px 16px;font-size:12.5px;font-weight:600;cursor:pointer;flex:0 0 auto}
+  border-radius:11px;padding:10px 18px;font-size:12.5px;font-weight:700;cursor:pointer;flex:0 0 auto;
+  min-height:44px;display:flex;align-items:center;gap:6px}
 .aichat-send:hover{opacity:.9}
 .aichat-empty{padding:24px 12px;text-align:center;opacity:.6}
-.aichat-prop{align-self:stretch;border:1px solid var(--br);border-left:3px solid var(--primary-color,#058946);
-  border-radius:11px;padding:10px 13px;background:var(--soft);max-width:100%}
-.aichat-prop.st-executed{border-left-color:#2e7d32}
-.aichat-prop.st-rejected,.aichat-prop.st-failed{border-left-color:#9e9e9e;opacity:.75}
+/* 提議卡：狀態膠囊＋碼框＋≥44px 按鈕（決策 F） */
+.aichat-prop{align-self:stretch;border:1px solid var(--br);border-left:3px solid var(--warning-color,#e65100);
+  border-radius:12px;padding:11px 13px;background:var(--card-background-color,#fff);
+  box-shadow:0 1px 2px rgba(15,23,42,.06);max-width:100%}
+.aichat-prop.st-executed{border-left-color:var(--success-color,#2e7d32)}
+.aichat-prop.st-rejected,.aichat-prop.st-failed{border-left-color:#9e9e9e;opacity:.8}
+.aichat-prop-top{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.aichat-prop-ico{font-size:13px}
 .aichat-prop-head{font-size:11px;font-weight:700;letter-spacing:.3px;opacity:.75}
-.aichat-prop-label{font-size:13px;font-weight:600;margin-top:3px}
-.aichat-prop-detail{font-size:11.5px;opacity:.75;margin-top:2px;word-break:break-word}
-.aichat-prop-btns{display:flex;gap:8px;margin-top:9px}
-.aichat-prop-ok{border:1px solid var(--primary-color,#058946);background:var(--primary-color,#058946);color:#fff;
-  border-radius:9px;padding:6px 14px;font-size:12px;font-weight:600;cursor:pointer}
+.aichat-chip{margin-left:auto;font-size:10.5px;font-weight:700;border-radius:999px;
+  padding:2px 9px;white-space:nowrap}
+.aichat-chip.pending{color:var(--warning-color,#e65100);background:rgba(230,81,0,.10);
+  border:1px solid rgba(230,81,0,.35)}
+.aichat-chip.executed{color:var(--success-color,#2e7d32);background:rgba(46,125,50,.10);
+  border:1px solid rgba(46,125,50,.35)}
+.aichat-chip.rejected,.aichat-chip.failed{opacity:.75;background:var(--soft);
+  border:1px solid var(--br)}
+.aichat-prop-label{font-size:13px;font-weight:600;margin-top:6px}
+.aichat-prop-detail{font-size:11.5px;opacity:.8;margin-top:3px;word-break:break-word}
+.aichat-prop-detail code{font-family:ui-monospace,Consolas,monospace;font-size:11px;
+  background:var(--soft);border-radius:5px;padding:1px 5px}
+.aichat-prop-btns{display:flex;gap:9px;margin-top:11px}
+.aichat-prop-ok{border:1px solid var(--primary-color,#058946);background:var(--primary-color,#058946);
+  color:#fff;border-radius:10px;padding:10px 20px;font-size:12.5px;font-weight:700;cursor:pointer;
+  min-height:44px}
 .aichat-prop-ok:hover{opacity:.9}
 .aichat-prop-no{border:1px solid var(--br);background:transparent;color:inherit;
-  border-radius:9px;padding:6px 14px;font-size:12px;cursor:pointer}
+  border-radius:10px;padding:10px 20px;font-size:12.5px;cursor:pointer;min-height:44px}
 .aichat-prop-no:hover{background:var(--soft)}
 .aichat-prop-note{font-size:11px;opacity:.6;margin-top:7px}
-.aichat-prop-status{font-size:11.5px;font-weight:600;margin-top:7px;opacity:.8}
+.aichat-prop-status{font-size:11.5px;font-weight:600;margin-top:10px;opacity:.8}
+.aichat-prop-result{font-size:11px;opacity:.65;margin-top:4px;word-break:break-word}
 @media (max-width:640px){
   .aichat-sessions{width:120px!important;flex:0 0 120px!important}
   .aichat-resizer{display:none}
   .aichat-session-preview,.aichat-session-time{display:none}
+  .aichat-msg{max-width:94%}
 }`;
     this.shadowRoot.appendChild(st);
   }
