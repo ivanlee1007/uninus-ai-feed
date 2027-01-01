@@ -8,9 +8,9 @@
 | 項目 | 狀態 |
 |---|---|
 | 倉庫 | `ivanlee1007/uninus-ai-feed`、分支 `main` |
-| 最新版本 | **v0.7.1**（commit `d73e144`、tag `v0.7.1`；面板首刷重試＋初始狀態中性化——見§十） |
-| 測試 | **113 passed**（測試 venv：HA 2025.12.0／Python 3.13；venv 在 scratch、24h 閒置會清——重建須 `--no-deps`＋lru-dict 1.4.1 替代，見§十） |
-| .224 已裝 | **v0.7.1 已部署並驗證運行中**（⚠ Marketplace 安裝通道故障→改由 File editor add-on ingress 部署，見§十；資源收斂 `?v=0.7.1`、entry `01MB8B3SNCNNVB8QNT60JKY8AZ` loaded、六服務齊全、視覺升級實數據驗證通過） |
+| 最新版本 | **v0.8.0**（commit `18188b9`、tag `v0.8.0`；chat session 刪除——見§十補記三） |
+| 測試 | **114 passed**（測試 venv：HA 2025.12.0／Python 3.13；venv 在 scratch、24h 閒置會清——重建須 `--no-deps`＋lru-dict 1.4.1 替代，見§十） |
+| .224 已裝 | **v0.8.0 已部署並驗證運行中**（⚠ Marketplace 安裝通道故障→改由 File editor add-on ingress 部署，見§十；資源收斂 `?v=0.8.0`、entry `01MB8B3SNCNNVB8QNT60JKY8AZ` loaded、六服務齊全、chat_delete E2E 與 UI 兩段確認驗證通過） |
 | .224 add-on | Wolfram hermes v1.3.19 運行正常（8443 `/health` OK、`/v1/health` hermes 1.1.2）；**LLA 已設（`homeassistant_token` 183 字元）、agent 回報閉環實測通過**（見§九） |
 | .222 | **正式站、已凍結**（使用者指示：不要再碰；AI-feed 測試堆疊已遷 .224） |
 | .223 | 已棄用 |
@@ -400,3 +400,28 @@ cards、panel 全部在）。教訓：「元素找不到」先用 ensure_real_ta
 再懷疑渲染問題；截圖（像素）與 DOM 探查（JS 文件）結論衝突時，以 ensure_real_tab()
 後的探查為準。註：§十補記一的「profile 快取損壞」事件（像素全空白＋新 profile 正常）
 與此為兩種不同現象，前者記錄照舊、此為新發現。
+
+### 補記三（v0.8.0，2027-01-01）
+
+**chat session 刪除**：§九測試殘留缺口（「storage 有 `delete_chat` 但未經 WS/服務暴露」）
+補上。
+- 後端：`uninus_ai_feed/chat_delete` WS 指令——管理員限定（與 execute_action 同款安全
+  模式）、找不到回 `not_found`、刪除立即持久化（`delete_chat`＋`async_save`）。
+- 前端：session 項目管理員刪除鍵（✕）——兩段式內聯確認（「刪除這個對話？」＋確認刪除／
+  取消），破壞性操作留在情境內、不用阻斷對話框；刪除當前 session 後由 `_refresh` 重選。
+- 測試：契約測試 `WS_CHAT_DELETE` 釘值（v0.5.1 遮罩事故回歸防止）；114 式通過。
+- README：補齊 v0.6.0／v0.6.1／v0.7.0／v0.7.1 條目＋v0.8.0。
+
+**部署事故——部署清單漏 api.py**：第一次部署只寫 const.py／manifest／兩支 JS，漏了帶新
+handler 的 api.py → 重啟後 E2E 幽靈探測回 `unknown_command`（常數在、handler 未註冊）。
+教訓：**部署檔案清單＝commit 改動的所有套件檔案**（對照 `git show --stat`）；E2E 幽靈
+探測是這類漏裝的最後防線——這次它第一時間抓到。補部署 api.py 後全過。
+
+**.224 驗證（全過）**：資源收斂 `?v=0.8.0`、四靜檔 200（含 notify／md）、entry loaded、
+六服務；E2E：幽靈探測→not_found ✓、拋棄式 session 建立→刪除→消失 ✓、再刪→not_found ✓
+（冪等）、第一輪孤兒 session 以新指令自身清除；UI：兩支 ✕ 鍵（admin）→點 ✕ 出
+「刪除這個對話？」＋確認刪除／取消→取消還原 ✕ ✓（截圖 v080_del_confirm.png）。
+
+**探查發現 4——lazy rendering 窗口**：fresh 導航後卡片掛載可延遲 1–2 分鐘（實測：導航後
+ shortly BFS 找不到卡＋截圖空白，1–2 分鐘後全部在、資源全 200）。「剛導航沒有 panel」
+不是失敗證據——等待／重試再下結論。
