@@ -2,6 +2,10 @@
 
 Home Assistant 自訂整合：讓 AI agent（[hermes-ha-addon](https://github.com/WolframRavenwolf/hermes-ha-addon)＋本地端 LLM）隨時把農場診斷與訊息寫入 HA，並經三層觸達使用者——**Lovelace 卡片**（管理面）、**瀏覽器級全域彈層**（任何頁面）、**鈴鐺**（跨重整）。支援已知悉/延後/還原/清除、AI 提議的設備控制（窄白名單＋確認框＋管理員＋按壓重驗證）、**回覆 AI（客制指示）**與**帶入 AI 對話**（多輪長對話 session）。
 
+**v0.11.0**（多農場綁定——選項 B config subentries）：一個 config entry 重新定位為共用 AI 後端＋全域設定，每個農場＝一條 `farm` config subentry（HA 原生模式，跟隨 OpenCWB 多作物架構：stable ID 不依名稱／索引、允許同名）。`post_message` 新增 `farm` 參數（farm_id 或名稱、無效即報錯）標記訊息；feed 項目／對話 session／提議帶 `farm_id`；卡片新增農場過濾 chip 列＋項目 🌾農場標籤；面板 session 列顯示 🌾農場標籤。農場級白名單與全域取交集（農場只能收縮、不能擴張——安全邊界）；各農場內容描述注入該農場的 agent 提示詞（對話／帶入對話／請求送達）。通知前綴農場名。無 subentry 時＝單農場 legacy 模式（完全向後相容）。新增單元測試 28 式；168 式通過。
+
+**v0.10.1／v0.10.2**（熱修）：提議通知改服務呼叫路徑（`hass.components` API 在目標 HA 版本拋例外致 chat_list 崩潰）＋3 式回歸測試；提議結案動詞依狀態精確（expired 顯示「自動過期」而非誤導的「拒絕」）。
+
 **v0.10.0**（確認模式細化）：①**待確認提議鈴鐺通知**——提議產生時立即發 persistent_notification（面板沒開也看得見），結案／過期／刪除後冪等同步撤除；②**提議過期**——pending 提議超過 `proposal_ttl_hours`（預設 24 小時、0＝不過期）自動標記 expired、失去確認資格（後端結案路徑本就拒非 pending），面板顯示「已過期」膠囊、無按鈕；③**只提議模式**——Options `propose_only_mode` 開關：開啟時 start_chat 帶入與 request_ai 送達的 agent system prompt 附加嚴格指示（對話面板的提示詞本來就要求只提議），面板副標顯示「只提議」。新增過期／指示／通知 id 單元測試 10 式；137 式通過。
 
 **v0.9.1**（串流思考期修正）：實機串流證據發現 agent 思考期（5 秒＋）的空累積事件會提前把思考氣泡換成空氣泡（看起來像凍結）——後端節流器跳過空累積＋前端忽略空文字（雙重防護）。重測 0 空事件。127 式通過。

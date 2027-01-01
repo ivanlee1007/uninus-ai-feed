@@ -2,7 +2,15 @@
 from __future__ import annotations
 
 DOMAIN = "uninus_ai_feed"
-VERSION = "0.10.2"
+VERSION = "0.11.0"
+
+# --- 多農場綁定（v0.11.0 選項 B：config subentries）---
+# 一個 config entry＝共用 AI 後端＋全域設定；每個農場＝一條 "farm" subentry。
+# 跟隨 OpenCWB 多作物 subentry 架構：stable ID 不依名稱／索引、允許同名。
+SUBENTRY_TYPE_FARM = "farm"
+CONF_FARM_ID = "farm_id"          # subentry data：穩定 ID（farm-xxxx，建立時產生）
+CONF_FARM_CONTEXT = "context"     # subentry data：位置／作物內容描述（注入 agent 提示詞）
+CONF_FARM_ALLOWLIST = "allowlist"  # subentry data：農場級白名單（與全域取交集；空＝用全域）
 
 # --- platforms / static assets ---
 STATIC_URL_PATH = "/uninus_ai_feed"

@@ -66,6 +66,7 @@ from .runtime import (
     get_store,
     hermes_post,
     mirror_to_notification_center,
+    resolve_farm,
 )
 from .storage import FeedStore
 from .validation import ValidationError, normalize_message
@@ -93,6 +94,7 @@ SVC_POST_SCHEMA = vol.Schema(
         vol.Optional("ttl_hours"): vol.All(vol.Coerce(float), vol.Range(min=0.01, max=720)),
         vol.Optional("actions", default=[]): [dict],
         vol.Optional("source", default="agent"): str,
+        vol.Optional("farm"): str,  # v0.11.0 多農場綁定：farm_id 或名稱
     }
 )
 
@@ -511,8 +513,15 @@ def _make_post(hass: HomeAssistant):
             normalized = normalize_message(data, allowlist)
         except ValidationError as exc:
             raise HomeAssistantError(f"post_message 內容未通過驗證：{exc}") from exc
+        # v0.11.0 多農場綁定：farm 參數先驗證（寫入前；無效農場即報錯）
+        farm_ref = str(data.get("farm") or "").strip()
+        farm = resolve_farm(hass, farm_ref) if farm_ref else None
+        if farm_ref and farm is None:
+            raise HomeAssistantError(f"找不到農場：{farm_ref}")
         now = dt_util.now()
         item, created = store.upsert_message(normalized, now)
+        if farm is not None:
+            item["farm_id"] = farm["farm_id"]
         # v0.3.0：agent 回報結案——請求標為 done 並連結結果訊息
         closed_req = None
         if req_id:
@@ -647,6 +656,9 @@ def _make_request(hass: HomeAssistant):
         now = dt_util.now()
         actor = await actor_name(hass, call.context)
         req = store.create_request(prompt, item_id, str(call.data["title"]), now)
+        # v0.11.0 多農場綁定：請求跟隨連結項目的農場
+        if linked is not None and linked.get("farm_id"):
+            req["farm_id"] = linked["farm_id"]
         store.add_history(req["id"], actor, f"request_ai 建立（{actor}）")
         if linked is not None:
             store.add_history(linked["id"], actor, f"收到指示：{prompt[:120]}")

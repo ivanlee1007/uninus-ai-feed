@@ -4,10 +4,29 @@
       "user": {
         "title": "UNiNUS AI Feed",
         "description": "AI 診斷 feed：設定 Hermes 端點、彈窗政策、設備控制白名單與鏡像橋。之後可隨時在選項頁修改。"
+      },
+      "farm": {
+        "title": "新增農場",
+        "description": "將農場綁定到這個 AI feed。每個農場得到一個穩定 ID；其名稱與內容描述會注入 AI 上下文，供綁定該農場的對話與診斷使用。",
+        "data": {
+          "name": "農場名稱",
+          "context": "內容描述",
+          "allowlist": "農場設備白名單"
+        },
+        "data_description": {
+          "name": "顯示名稱（允許同名；穩定 ID 才是綁定依據）",
+          "context": "位置、作物、氣候特徵——注入這個農場的 AI 提示詞",
+          "allowlist": "逗號分隔的服務（例 switch.turn_on,fan.set_percentage）；與全域白名單取交集——農場只能收縮、不能擴張"
+        }
       }
     },
     "abort": {
-      "single_instance_allowed": "已有一個 UNiNUS AI Feed 設定（單實例設計）。"
+      "single_instance_allowed": "已有一個 UNiNUS AI Feed 設定（單實例設計）。",
+      "entry_not_loaded": "整合條目未載入。",
+      "reconfigure_successful": "農場已更新。"
+    },
+    "error": {
+      "name_required": "必須填農場名稱"
     }
   },
   "options": {
@@ -20,11 +39,17 @@
   },
   "entity": {
     "sensor": {
-      "ai_diagnostic_feed": { "name": "AI 診斷 feed" }
+      "ai_diagnostic_feed": {
+        "name": "AI 診斷 feed"
+      }
     },
     "binary_sensor": {
-      "critical_message": { "name": "緊急訊息" },
-      "any_unresolved_message": { "name": "任何未結訊息" }
+      "critical_message": {
+        "name": "緊急訊息"
+      },
+      "any_unresolved_message": {
+        "name": "任何未結訊息"
+      }
     }
   }
 }

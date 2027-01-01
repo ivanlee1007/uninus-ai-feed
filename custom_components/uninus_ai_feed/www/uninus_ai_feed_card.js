@@ -5,7 +5,7 @@
 // （uninus_ai_feed_md.js，dynamic import + 純文字 fallback）、重渲染期間
 // 的焦點/彈窗滾動保存（family 慣例，源自 device-monitor-center v0.8.3/0.8.13）。
 const CARD_TAG = "uninus-ai-feed-card";
-const CARD_VERSION = "0.10.2";
+const CARD_VERSION = "0.11.0";
 const EV = "uninus_ai_feed_event";
 const SEV_LABEL = { critical: "緊急", warning: "警告", info: "資訊" };
 const CAT_LABEL = { irrigation: "灌溉", climate: "環境", device: "設備", pest: "病蟲害", insight: "AI 洞察", system: "系統" };
@@ -22,6 +22,9 @@ class UninusAiFeedCard extends HTMLElement {
     this._isAdmin = false;
     this._sev = null;       // severity filter
     this._cat = null;       // category filter
+    this._farm = null;      // 農場過濾（v0.11.0 多農場綁定）
+    this._farms = [];       // 農場清單（ws_list 回傳）
+    this._farmNames = {};   // farm_id → 名稱 lookup
     this._open = new Set();       // expanded item ids
     this._showAck = false;
     this._confirmClear = false;
@@ -95,6 +98,10 @@ class UninusAiFeedCard extends HTMLElement {
       this._items = (res.items || []).filter((i) => i.type !== "request");
       this._requests = res.items || [];
       this._counts = res.counts || {};
+      this._farms = res.farms || [];  // v0.11.0 多農場綁定
+      this._farmNames = {};
+      this._farms.forEach((f) => { this._farmNames[f.farm_id] = f.name; });
+      if (this._farm && !this._farmNames[this._farm]) this._farm = null;  // 農場被刪→回全部
       this._isAdmin = !!res.is_admin;
       this._policy = res.policy || {};
       // v0.2.0: shared Markdown module (versioned URL from the backend)
@@ -311,7 +318,7 @@ class UninusAiFeedCard extends HTMLElement {
     const items = this._items.filter((i) => ["active", "snoozed"].includes(i.status));
     const acked = this._items.filter((i) => i.status === "acknowledged");
     const crit = items.filter((i) => i.severity === "critical");
-    const shown = items.filter((i) => (!this._sev || i.severity === this._sev) && (!this._cat || i.category === this._cat));
+    const shown = items.filter((i) => (!this._sev || i.severity === this._sev) && (!this._cat || i.category === this._cat) && (!this._farm || i.farm_id === this._farm));
 
     root.textContent = "";
     const body = document.createElement("div");
@@ -400,7 +407,7 @@ class UninusAiFeedCard extends HTMLElement {
       ch.addEventListener("click", fn);
       return ch;
     };
-    chips.appendChild(mkChip(`全部 ${c.active || 0}`, !this._sev && !this._cat, () => { this._sev = null; this._cat = null; this._render(); }));
+    chips.appendChild(mkChip(`全部 ${c.active || 0}`, !this._sev && !this._cat && !this._farm, () => { this._sev = null; this._cat = null; this._farm = null; this._render(); }));
     ["critical", "warning", "info"].forEach((s) => {
       const n = (c.by_severity || {})[s] || 0;
       chips.appendChild(mkChip(`${SEV_LABEL[s]} ${n}`, this._sev === s, () => { this._sev = this._sev === s ? null : s; this._render(); }));
@@ -411,6 +418,12 @@ class UninusAiFeedCard extends HTMLElement {
       if (!n) return;
       chips.appendChild(mkChip(`${CAT_LABEL[cat]} ${n}`, this._cat === cat, () => { this._cat = this._cat === cat ? null : cat; this._render(); }));
     });
+    if (this._farms.length) {  // v0.11.0 多農場過濾
+      chips.appendChild(document.createElement("span")).className = "afc-chip-sep";
+      this._farms.forEach((f) => {
+        chips.appendChild(mkChip(`🌾${f.name}`, this._farm === f.farm_id, () => { this._farm = this._farm === f.farm_id ? null : f.farm_id; this._render(); }));
+      });
+    }
     body.appendChild(chips);
 
     // list
@@ -436,7 +449,8 @@ class UninusAiFeedCard extends HTMLElement {
       const t2 = document.createElement("div");
       t2.className = "afc-item-meta";
       t2.textContent = `${it.time || ""} ・ ${it.source || "AI"} ・ ${CAT_LABEL[it.category] || it.category}` +
-        (it.status === "snoozed" ? " ・ 延後中" : "");
+        (it.status === "snoozed" ? " ・ 延後中" : "") +
+        (this._farmNames[it.farm_id] ? " ・ 🌾" + this._farmNames[it.farm_id] : "");
       const t3 = document.createElement("div");
       t3.className = "afc-item-excerpt";
       // v0.2.0: 摘要去 Markdown 標記（純文字），完整渲染在展開區／POPUP

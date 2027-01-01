@@ -62,7 +62,8 @@ class FeedStore:
     CHAT_MAX_PROPOSALS = 50
 
     def create_chat(self, title: str, seeded_from: Optional[str] = None,
-                    now: Optional[datetime] = None) -> dict:
+                    now: Optional[datetime] = None,
+                    farm_id: Optional[str] = None) -> dict:
         now = now or dt_util.now()
         chat = {
             "id": "chat-" + _new_id(),
@@ -70,6 +71,7 @@ class FeedStore:
             "created_at": now.isoformat(),
             "updated_at": now.isoformat(),
             "seeded_from": seeded_from,
+            "farm_id": farm_id,  # v0.11.0 多農場綁定：session 綁定農場（None＝未綁定）
             "messages": [],
             "proposals": [],
             "preview": "",
@@ -78,8 +80,11 @@ class FeedStore:
         self._trim_chats()
         return chat
 
-    def list_chats(self) -> list[dict]:
-        return sorted(self.chats.values(),
+    def list_chats(self, farm_id: Optional[str] = None) -> list[dict]:
+        chats = list(self.chats.values())
+        if farm_id:  # v0.11.0 多農場過濾
+            chats = [c for c in chats if c.get("farm_id") == farm_id]
+        return sorted(chats,
                       key=lambda c: c.get("updated_at") or "", reverse=True)
 
     def get_chat(self, chat_id: str) -> Optional[dict]:
@@ -182,6 +187,7 @@ class FeedStore:
         status: Optional[str] = None,
         include_requests: bool = False,
         limit: Optional[int] = None,
+        farm_id: Optional[str] = None,
     ) -> list[dict]:
         out = []
         for it in self.items.values():
@@ -193,6 +199,8 @@ class FeedStore:
                 continue
             if status and it.get("status") != status:
                 continue
+            if farm_id and it.get("farm_id") != farm_id:
+                continue  # v0.11.0 多農場過濾（嚴格：未綁定項目只在「全部」視圖）
             out.append(it)
         out.sort(key=lambda i: (i.get("severity_rank", 9), -(  # severity first
             _ts(i.get("updated_at")))))
@@ -418,6 +426,7 @@ class FeedStore:
             "updated_at": item.get("updated_at"),
             "expires_at": item.get("expires_at"),
             "snoozed_until": item.get("snoozed_until"),
+            "farm_id": item.get("farm_id"),  # v0.11.0 多農場綁定
         }
         if item.get("type") == "request":
             s["linked_item_id"] = item.get("linked_item_id")

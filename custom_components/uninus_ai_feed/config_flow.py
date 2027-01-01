@@ -7,14 +7,27 @@ serializable selector instance — never bare callables.
 """
 from __future__ import annotations
 
+import uuid
 from typing import Any
 
 import voluptuous as vol
-from homeassistant.config_entries import ConfigFlow, OptionsFlow
+from homeassistant.config_entries import (
+    ConfigEntry,
+    ConfigEntryState,
+    ConfigFlow,
+    ConfigSubentryFlow,
+    OptionsFlow,
+    SOURCE_RECONFIGURE,
+    SOURCE_USER,
+    SubentryFlowResult,
+)
 from homeassistant.core import callback
 from homeassistant.helpers import selector
 
 from .const import (
+    CONF_FARM_ALLOWLIST,
+    CONF_FARM_CONTEXT,
+    CONF_FARM_ID,
     DEFAULT_ALLOWLIST,
     DEFAULT_SNOOZE_HOURS,
     DEFAULT_TTL_HOURS,
@@ -22,6 +35,7 @@ from .const import (
     PROPOSAL_TTL_HOURS_DEFAULT,
     RATE_LIMIT_PER_MIN_DEFAULT,
     RATE_LIMIT_PER_MIN_MAX,
+    SUBENTRY_TYPE_FARM,
 )
 
 
@@ -118,6 +132,89 @@ class UninusAiFeedConfigFlow(ConfigFlow, domain=DOMAIN):
     @callback
     def async_get_options_flow(config_entry):
         return UninusAiFeedOptionsFlow()
+
+    @classmethod
+    @callback
+    def async_get_supported_subentry_types(
+        cls, config_entry: ConfigEntry
+    ) -> dict[str, type[ConfigSubentryFlow]]:
+        """v0.11.0 多農場綁定（選項 B）：農場＝config subentry。"""
+        return {SUBENTRY_TYPE_FARM: FarmSubentryFlowHandler}
+
+
+def _new_farm_id() -> str:
+    """ Stable farm ID（不依名稱／索引；允許同名，故 ID 不可由名稱推導）。"""
+    return "farm-" + uuid.uuid4().hex[:10]
+
+
+def _farm_schema() -> vol.Schema:
+    return vol.Schema(
+        {
+            vol.Required("name"): selector.TextSelector(),
+            vol.Optional(CONF_FARM_CONTEXT, default=""): selector.TextSelector(
+                selector.TextSelectorConfig(multiline=True)
+            ),
+            vol.Optional(CONF_FARM_ALLOWLIST, default=""): selector.TextSelector(
+                selector.TextSelectorConfig(multiline=True)
+            ),
+        }
+    )
+
+
+class FarmSubentryFlowHandler(ConfigSubentryFlow):
+    """農場 subentry 流程（v0.11.0 多農場綁定，選項 B）。
+
+    新增／編輯農場。stable ID 建立時產生一次（編輯不變）；允許同名（OpenCWB
+    慣例）。農場級白名單於執行時與全域取交集（見 runtime.farm_allowlist_for）——
+    農場不能擴張全域權限，只能收縮。
+    """
+
+    @property
+    def _is_new(self) -> bool:
+        return self.source == SOURCE_USER
+
+    async def async_step_user(self, user_input: dict[str, Any] | None = None):
+        """新增農場。"""
+        return await self.async_step_farm()
+
+    async def async_step_reconfigure(self, user_input: dict[str, Any] | None = None):
+        """編輯既有農場（stable ID 保留）。"""
+        return await self.async_step_farm()
+
+    async def async_step_farm(self, user_input: dict[str, Any] | None = None):
+        entry = self._get_entry()
+        if entry.state != ConfigEntryState.LOADED:
+            return self.async_abort(reason="entry_not_loaded")
+        errors: dict[str, str] = {}
+        existing = None if self._is_new else self._get_reconfigure_subentry()
+        if user_input is not None:
+            name = str(user_input.get("name") or "").strip()
+            if not name:
+                errors["name"] = "name_required"
+            else:
+                data = {
+                    CONF_FARM_ID: (existing.data.get(CONF_FARM_ID) if existing else None)
+                                  or _new_farm_id(),
+                    CONF_FARM_CONTEXT: str(user_input.get(CONF_FARM_CONTEXT) or "").strip(),
+                    CONF_FARM_ALLOWLIST: str(user_input.get(CONF_FARM_ALLOWLIST) or "").strip(),
+                }
+                if self._is_new:
+                    return self.async_create_entry(title=name, data=data)
+                return self.async_update_and_abort(entry, existing, title=name, data=data)
+        prefill: dict[str, Any] = {}
+        if existing is not None:
+            prefill = {
+                "name": existing.title,
+                CONF_FARM_CONTEXT: existing.data.get(CONF_FARM_CONTEXT, ""),
+                CONF_FARM_ALLOWLIST: existing.data.get(CONF_FARM_ALLOWLIST, ""),
+            }
+        elif user_input:
+            prefill = user_input
+        return self.async_show_form(
+            step_id="farm",
+            data_schema=self.add_suggested_values_to_schema(_farm_schema(), prefill),
+            errors=errors or None,
+        )
 
 
 class UninusAiFeedOptionsFlow(OptionsFlow):

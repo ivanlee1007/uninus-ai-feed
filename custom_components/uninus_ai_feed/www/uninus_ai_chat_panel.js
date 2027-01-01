@@ -19,7 +19,7 @@
 // agent 思考期可達 5s＋，空氣泡會被誤判凍結）。
 // v0.10.0：確認模式細化——提議過期膠囊（已過期、無按鈕）、只提議模式副標。
 const CARD_TAG = "uninus-ai-chat-panel";
-const CARD_VERSION = "0.10.2";
+const CARD_VERSION = "0.11.0";
 const EV_CHAT_DONE = "uninus_ai_feed_chat_done";
 const EV_CHAT_CHUNK = "uninus_ai_feed_chat_chunk";
 // 提議狀態膠囊（文字、樣式類名）
@@ -42,6 +42,8 @@ class UninusAiChatPanel extends HTMLElement {
     this._pending = new Set();   // 等待 agent 回應的 session id
     this._draft = "";            // 目前 session 的輸入框文字
     this._isAdmin = false;       // 管理員才可確認執行提議
+    this._farms = [];            // 農場清單（v0.11.0 多農場綁定）
+    this._farmNames = {};        // farm_id → 名稱 lookup
     this._proposeOnly = false;   // 只提議模式（chat_list 回應；副標顯示）
     this._poll = null;
     this._hassT = null;          // hass 更新去抖計時器
@@ -143,6 +145,9 @@ class UninusAiChatPanel extends HTMLElement {
       this._sessions = res.chats || [];
       this._isAdmin = !!res.is_admin;
       this._proposeOnly = !!res.propose_only;
+      this._farms = res.farms || [];  // v0.11.0 多農場綁定
+      this._farmNames = {};
+      this._farms.forEach((f) => { this._farmNames[f.farm_id] = f.name; });
       // 最後一封是 assistant 回應 → 清除該 session 的 pending
       for (const id of Array.from(this._pending)) {
         const s = this._sessions.find((x) => x.id === id);
@@ -471,7 +476,8 @@ class UninusAiChatPanel extends HTMLElement {
       item.className = "aichat-session" + (s.id === this._activeId ? " active" : "");
       const t = document.createElement("div");
       t.className = "aichat-session-title";
-      t.textContent = s.title || "新對話";
+      const fname = this._farmNames[s.farm_id];  // v0.11.0 農場標籤
+      t.textContent = (fname ? "🌾" + fname + "・" : "") + (s.title || "新對話");
       const p = document.createElement("div");
       p.className = "aichat-session-preview";
       p.textContent = s.preview || ((s.messages && s.messages.length) ? "（有訊息）" : "");

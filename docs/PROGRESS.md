@@ -511,3 +511,36 @@ system、result「超過未確認期限，自動過期」）→面板「已過�
 **.224 現況**：v0.10.2 部署並驗證（資源 ?v=0.10.2、動詞修正標記、entry loaded、
 六服務）；拋棄式測試 session 全數清除（chat_delete 第四輪實戰）；僅剩 __probe__ 與
 對話後端實測兩筆歷史測試資料（使用者可用 ✕ 鍵自清或請助理代清）。
+
+
+### 補記六（v0.11.0 多農場綁定，2027-01-01）
+
+**選項 B 實作**——使用者反轉先前「取消多農場」的決定、指示實作選項 B（config subentries）。
+一個 config entry 重新定位為共用 AI 後端＋全域設定；每個農場＝一條 `farm` subentry（HA 原生
+模式，跟隨 OpenCWB 多作物架構：stable ID 不依名稱／索引、允許同名）。
+
+- **subentry 流程**：`UninusAiFeedConfigFlow.async_get_supported_subentry_types` →
+  `{"farm": FarmSubentryFlowHandler}`；handler 繼承 `ConfigSubentryFlow`（create＋reconfigure，
+  anthropic 模式：`_is_new`＋`async_step_user`／`async_step_reconfigure`→共享 `async_step_farm`）。
+  欄位：name（title）、context、allowlist。stable ID `farm-<10hex>` 建立時產生、編輯不變。
+- **標記／路由**：`post_message` 新增 `farm` 參數（farm_id 或名稱、無效即報錯、寫入前驗證）→
+  項目 `farm_id`；`request_ai` 跟隨連結項目；chat session 帶 `farm_id`。storage `list_items`／
+  `list_chats` 加 farm 過濾（嚴格：未綁定項目只在「全部」）。
+- **安全邊界**：農場級白名單 ∩ 全域（`farm_allowlist_for`）——農場只能收縮、不能擴張；提議
+  確認用交集後白名單。
+- **上下文注入**：`chat_system_prompt`（對話面板）、`build_context_bundle`（帶入對話，農場優先、
+  回退全域 `farm_context`）、請求送達——各農場 `context` 注入該農場 agent 提示詞。
+- **UI**：卡片農場過濾 chip 列＋項目 🌾標籤；面板 session 列 🌾標籤；通知前綴農場名。農場透過
+  HA 原生 subentry 流程管理。
+- **向後相容**：無 subentry＝單農場 legacy 模式，一切如舊。
+- **翻譯**：`config.step.farm.*`＋`config.error.name_required`＋abort（en＋zh-Hant）。
+- **測試**：新增 28 式（get_farms／resolve_farm／farm_context_for／farm_allowlist_for 交集／
+  chat_system_prompt／_new_farm_id／_farm_schema／supported_subentry_types／storage 過濾）；
+  168 passed。
+- **HA API 研究**：subentry 是 HA 原生（`ConfigSubentry`／`ConfigSubentryFlow`／
+  `async_get_supported_subentry_types`，都在 `homeassistant.config_entries`——`homeassistant.
+  config_flow` 在 2025.12+ 已移除，故專案本來就從 config_entries import）；參考整合 anthropic／
+  google_weather／google_generative_ai_conversation。前端經 config 元件的 subentry flow manager
+  觸發——整合只需宣告支援類型＋實作 handler。
+
+**.224 現況**：v0.11.0 部署＋E2E 後補記。

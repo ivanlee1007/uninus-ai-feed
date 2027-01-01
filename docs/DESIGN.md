@@ -135,6 +135,26 @@ update_count+1、重設 expires_at）而不是新增訊息；前端以 id+update
 內容）＋農場情境（Options `farm_context`）＋結尾指示語。以 `X-Hermes-Session-Id` 前置寫入
 新 session（若已設定 Hermes 端點），並回傳 session 編號與 Webapp URL。
 
+### 4.4 農場綁定（v0.11.0 選項 B：config subentries）
+
+一個 config entry＝共用 AI 後端（Hermes 端點／金鑰／模型）＋全域設定（彈層政策、全域白名單、
+速率限制…）；每個農場＝一條 `farm` config subentry（HA 原生 subentry 模式，跟隨 OpenCWB
+多作物架構）。subentry data：`farm_id`（stable ID，建立時產生、編輯不變、不依名稱／索引）、
+`context`（位置／作物內容描述）、`allowlist`（農場級白名單，逗號分隔）。允許同名（stable ID
+才是綁定依據）。
+
+- **標記**：`post_message` 的 `farm` 參數（farm_id 或名稱、大小寫不敏感、無效即
+  HomeAssistantError、寫入前驗證）→ 項目 `farm_id`；`request_ai` 跟隨連結項目的農場；
+  chat session 帶 `farm_id`（chat_create 參數或沿用項目）。storage `list_items`／`list_chats`
+  加 farm 過濾（嚴格：未綁定項目只在「全部」）。
+- **安全邊界**：農場級白名單與全域**取交集**（`farm_allowlist_for`）——農場只能收縮、不能
+  擴張 entry 權限（交集為空＝該農場禁止一切執行）。提議確認（resolve）用交集後白名單驗證。
+- **上下文注入**：各農場 `context` 注入該農場的 agent 提示詞——對話面板（`chat_system_prompt`）、
+  帶入對話（`build_context_bundle` 農場優先、無農場回退全域 `farm_context`）、請求送達。
+- **向後相容**：無 subentry 時＝單農場 legacy 模式，一切如舊（全域 `farm_context`）。
+- **UI**：卡片農場過濾 chip 列（🌾農場名）＋項目農場標籤；面板 session 列農場標籤；通知前綴
+  農場名。農場透過 HA 原生 subentry 流程新增／編輯／刪除（設定→整合→UNiNUS AI Feed）。
+
 ## 5. 服務、WS 指令、事件、實體
 
 ### 5.1 服務（`services.yaml` 有完整描述）
@@ -281,7 +301,7 @@ update_count+1、重設 expires_at）而不是新增訊息；前端以 id+update
   分享之 session deep link。§8 方案 1 後備已實作（feed 卡「帶入 AI 對話／繼續對話
   （session-xxxx）」＋複製上下文＋開啟 Webapp）。確認模式細化已於 v0.10.0 完成
   （提議鈴鐺通知＋TTL 過期＋propose_only_mode 只提議開關，見 §6.3b）。
-  **仍列 P2 延期**：多農場/多作物綁定（結構變更，待使用者決定方向與範圍）。
+  多農場綁定已於 v0.11.0 實作（選項 B config subentries，見 §4.4）。
 - **P3（v2 願景）**：UNiNUS Notification Hub 統一層。
 
 ## 13. 驗證計畫（.223，僅此環境）
@@ -336,7 +356,8 @@ update_count+1、重設 expires_at）而不是新增訊息；前端以 id+update
   複製上下文＋開啟 Webapp origin），已實作。
 - ~~Lovelace resource 自動註冊未做~~ v0.2.0 已做（僅 storage mode；YAML mode 跳過並記警告，
   手動方式保留為 fallback；收斂語意見 README「卡片」節）。
-- ~~rate limit~~ v0.2.0 已做（寫入路徑滑動視窗）；多農場綁定／確認模式細化仍列 P2 延期。
+- ~~rate limit~~ v0.2.0 已做（寫入路徑滑動視窗）；確認模式細化 v0.10.0 已做、多農場綁定
+  v0.11.0 已做（選項 B config subentries，見 §4.4）。
 - ~~卡片 P1 未含完整 POPUP 時間軸~~ v0.2.0 已對齊 mockup（⤢ 完整視圖：全文 Markdown＋
   dedupe/過期/更新次數＋相關設備＋全部動作＋完整動作歷史；ESC/遮罩/✕ 關閉，關閉≠已知悉）。
 - ~~請求 done 終態無程式碼路徑~~ v0.3.0 已修：post_message `request_id` 結案（§4.2）。此前卡片 UI

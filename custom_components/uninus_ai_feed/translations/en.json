@@ -4,10 +4,29 @@
       "user": {
         "title": "UNiNUS AI Feed",
         "description": "AI diagnostic feed: set the Hermes endpoint, popup policy, device-control allowlist and mirror bridge. Change anytime under Options."
+      },
+      "farm": {
+        "title": "Add farm",
+        "description": "Bind a farm to this AI feed. Each farm gets a stable ID; its name and content description are injected into the AI context for conversations and diagnostics scoped to this farm.",
+        "data": {
+          "name": "Farm name",
+          "context": "Content description",
+          "allowlist": "Farm device allowlist"
+        },
+        "data_description": {
+          "name": "Display name (duplicates allowed; the stable ID does the binding)",
+          "context": "Location, crops, climate notes — injected into the AI prompt for this farm",
+          "allowlist": "Comma-separated services (e.g. switch.turn_on,fan.set_percentage); intersected with the global allowlist — a farm can only narrow, never expand"
+        }
       }
     },
     "abort": {
-      "single_instance_allowed": "An UNiNUS AI Feed entry already exists (single-instance design)."
+      "single_instance_allowed": "An UNiNUS AI Feed entry already exists (single-instance design).",
+      "entry_not_loaded": "The integration entry is not loaded.",
+      "reconfigure_successful": "Farm updated."
+    },
+    "error": {
+      "name_required": "Farm name is required"
     }
   },
   "options": {

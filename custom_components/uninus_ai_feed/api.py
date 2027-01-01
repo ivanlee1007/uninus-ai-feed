@@ -43,9 +43,12 @@ from .const import (
 from .runtime import (
     CHAT_SYSTEM_PROMPT,
     build_context_bundle,
+    chat_system_prompt,
     expire_stale_proposals,
+    farm_allowlist_for,
     fire_item_event,
     get_allowlist,
+    get_farms,
     get_options,
     get_store,
     hermes_chat,
@@ -55,6 +58,7 @@ from .runtime import (
     notify_pending_proposals,
     proposal_notify_id,
     propose_only_directive,
+    resolve_farm,
     sync_proposal_notify,
 )
 from .validation import extract_proposals, service_allowed
@@ -65,6 +69,7 @@ LIST_SCHEMA = {
     vol.Optional("severity"): str,
     vol.Optional("category"): str,
     vol.Optional("status"): str,
+    vol.Optional("farm_id"): str,
     vol.Optional("limit", default=50): vol.All(vol.Coerce(int), vol.Range(min=1, max=200)),
     vol.Optional("include_requests", default=False): bool,
 }
@@ -113,11 +118,13 @@ def async_setup(hass: HomeAssistant) -> None:
             status=msg.get("status"),
             include_requests=msg.get("include_requests", False),
             limit=msg.get("limit", 50),
+            farm_id=msg.get("farm_id"),
         )
         opts = get_options(hass)
         connection.send_result(msg["id"], {
             "items": [_full(store, i) for i in items],
             "counts": store.counts(),
+            "farms": get_farms(hass),
             "policy": {
                 "popup_critical": opts["popup_critical"],
                 "popup_warning": opts["popup_warning"],
@@ -272,6 +279,7 @@ def async_setup(hass: HomeAssistant) -> None:
             "chats": chats,
             "is_admin": _connection_is_admin(connection),
             "propose_only": bool(opts.get("propose_only_mode")),
+            "farms": get_farms(hass),
         })
 
     @websocket_api.websocket_command({
@@ -279,6 +287,7 @@ def async_setup(hass: HomeAssistant) -> None:
         vol.Optional("title", default=""): str,
         vol.Optional("item_id"): str,
         vol.Optional("message", default=""): str,
+        vol.Optional("farm_id"): str,
     })
     @websocket_api.async_response
     async def ws_chat_create(hass: Any, connection: Any, msg: dict) -> None:
@@ -290,7 +299,12 @@ def async_setup(hass: HomeAssistant) -> None:
             connection.send_error(msg["id"], "not_found", "找不到項目")
             return
         title = msg.get("title") or (item.get("title") if item else "") or "新對話"
-        chat = store.create_chat(title, seeded_from=item_id if item else None)
+        # v0.11.0 多農場綁定：明確 farm_id 參數優先、否則沿用項目的農場
+        farm_ref = msg.get("farm_id") or (item.get("farm_id") if item else None)
+        farm = resolve_farm(hass, farm_ref)
+        farm_id = farm["farm_id"] if farm else None
+        chat = store.create_chat(title, seeded_from=item_id if item else None,
+                                 farm_id=farm_id)
         opts = get_options(hass)
         seeded = False
         detail = ""
@@ -299,11 +313,13 @@ def async_setup(hass: HomeAssistant) -> None:
             if item is not None:
                 bundle = build_context_bundle(hass, item, "")
                 store.add_chat_message(chat["id"], "user", bundle)
-                messages = [{"role": "system", "content": CHAT_SYSTEM_PROMPT},
+                messages = [{"role": "system",
+                             "content": chat_system_prompt(hass, farm_id)},
                             {"role": "user", "content": bundle}]
             elif first:
                 store.add_chat_message(chat["id"], "user", first)
-                messages = [{"role": "system", "content": CHAT_SYSTEM_PROMPT},
+                messages = [{"role": "system",
+                             "content": chat_system_prompt(hass, farm_id)},
                             {"role": "user", "content": first}]
             else:
                 messages = []
@@ -355,7 +371,8 @@ def async_setup(hass: HomeAssistant) -> None:
         await store.async_save()
 
         async def _run() -> None:
-            messages = [{"role": "system", "content": CHAT_SYSTEM_PROMPT}]
+            messages = [{"role": "system",
+                         "content": chat_system_prompt(hass, chat.get("farm_id"))}]
             for m in chat.get("messages") or []:
                 messages.append({"role": m.get("role"),
                                  "content": m.get("content", "")})
@@ -434,7 +451,8 @@ def async_setup(hass: HomeAssistant) -> None:
             return
         # confirm — 重驗證＋執行（安全模型鏡像 execute_action）
         opts = get_options(hass)
-        allowlist = get_allowlist(opts)
+        # v0.11.0 多農場：農場級白名單 ∩ 全域（農場只能收縮、不能擴張）
+        allowlist = farm_allowlist_for(hass, chat.get("farm_id"), get_allowlist(opts))
         service = prop.get("service", "")
         target = prop.get("target", "")
         if not service_allowed(service, allowlist):

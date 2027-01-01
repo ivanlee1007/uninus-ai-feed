@@ -14,6 +14,9 @@ from homeassistant.core import HomeAssistant
 from homeassistant.util import dt as dt_util
 
 from .const import (
+    CONF_FARM_ALLOWLIST,
+    CONF_FARM_CONTEXT,
+    CONF_FARM_ID,
     DEFAULT_ALLOWLIST,
     DEFAULT_SNOOZE_HOURS,
     DEFAULT_TTL_HOURS,
@@ -28,6 +31,7 @@ from .const import (
     PROPOSAL_TTL_HOURS_DEFAULT,
     RATE_LIMIT_PER_MIN_DEFAULT,
     SEVERITY_LABELS,
+    SUBENTRY_TYPE_FARM,
 )
 from .storage import FeedStore
 from .validation import context_bundle
@@ -76,6 +80,86 @@ def get_allowlist(opts: dict) -> list[str]:
     return parts or list(DEFAULT_ALLOWLIST)
 
 
+# --- 多農場綁定（v0.11.0 選項 B：config subentries）--------------------------
+
+def get_farms(hass: HomeAssistant) -> list[dict]:
+    """所有農場 subentry（config entry → subentries，type=farm）。
+
+    回傳 [{farm_id, name, context, allowlist, subentry_id}]；空清單＝單農場
+    legacy 模式（向後相容：無 subentry 時一切如舊，farm_context 用全域 Options）。
+    """
+    farms: list[dict] = []
+    for entry in hass.config_entries.async_entries(DOMAIN):
+        for sub in (entry.subentries or {}).values():
+            if sub.subentry_type != SUBENTRY_TYPE_FARM:
+                continue
+            data = sub.data or {}
+            farms.append({
+                "farm_id": str(data.get(CONF_FARM_ID) or sub.subentry_id),
+                "name": sub.title or "",
+                "context": str(data.get(CONF_FARM_CONTEXT) or ""),
+                "allowlist": str(data.get(CONF_FARM_ALLOWLIST) or ""),
+                "subentry_id": sub.subentry_id,
+            })
+        break  # single-entry design
+    return farms
+
+
+def resolve_farm(hass: HomeAssistant, ref: Any) -> Optional[dict]:
+    """解析農場參照（farm_id 或名稱、大小寫不敏感）→ farm dict 或 None。"""
+    if not ref:
+        return None
+    ref = str(ref).strip()
+    if not ref:
+        return None
+    farms = get_farms(hass)
+    for f in farms:
+        if f["farm_id"] == ref:
+            return f
+    low = ref.casefold()
+    for f in farms:
+        if f["name"].casefold() == low:
+            return f
+    return None
+
+
+def farm_context_for(hass: HomeAssistant, farm_id: Any) -> str:
+    """該農場的內容描述文字（注入 agent 提示詞）；無農場或無描述＝空字串。"""
+    if not farm_id:
+        return ""
+    for f in get_farms(hass):
+        if f["farm_id"] == str(farm_id):
+            return f["context"]
+    return ""
+
+
+def farm_allowlist_for(hass: HomeAssistant, farm_id: Any,
+                       global_allowlist: list[str]) -> list[str]:
+    """農場級白名單 ∩ 全域（農場只能收縮、不能擴張全域權限）。
+
+    農場白名單空→直接用全域；非空→與全域取交集（不在全域的服務被濾除——
+    農場不能超出 entry 權限）。交集為空＝該農場禁止一切執行（安全側）。
+    """
+    if not farm_id:
+        return list(global_allowlist)
+    farm = next((f for f in get_farms(hass) if f["farm_id"] == str(farm_id)), None)
+    if farm is None or not farm["allowlist"].strip():
+        return list(global_allowlist)
+    farm_services = {s.strip() for s in farm["allowlist"].split(",") if s.strip()}
+    if not farm_services:
+        return list(global_allowlist)
+    return [s for s in global_allowlist if s in farm_services]
+
+
+def chat_system_prompt(hass: HomeAssistant, farm_id: Any = None) -> str:
+    """CHAT_SYSTEM_PROMPT＋農場內容描述（session 綁定農場時）。"""
+    prompt = CHAT_SYSTEM_PROMPT
+    ctx = farm_context_for(hass, farm_id)
+    if ctx:
+        prompt += f"\n\n【農場內容】\n{ctx}"
+    return prompt
+
+
 async def actor_name(hass: HomeAssistant, context=None) -> str:
     uid = getattr(context, "user_id", None)
     if uid is None and isinstance(context, dict):
@@ -105,8 +189,11 @@ async def ensure_persistent_notification(hass: HomeAssistant, item: dict, opts: 
         return
     body = (item.get("body_md") or "").strip().replace("\n", " ")
     src = (item.get("source") or {}).get("name", "AI")
+    # v0.11.0 多農場：通知前綴農場名（一眼看出是哪個農場的事）
+    farm = resolve_farm(hass, item.get("farm_id"))
+    farm_prefix = f"[{farm['name']}] " if farm else ""
     message = (
-        f"{body[:300]}{'…' if len(body) > 300 else ''}\n"
+        f"{farm_prefix}{body[:300]}{'…' if len(body) > 300 else ''}\n"
         f"（來源：{src}・{item.get('updated_at', '')[5:16].replace('T', ' ')}・"
         f"至「AI 農場診斷」卡片處理）"
     )
@@ -504,9 +591,11 @@ def build_context_bundle(hass: HomeAssistant, item: dict, draft: str = "") -> st
         if st is not None:
             states[ref] = st.state
     opts = get_options(hass)
+    # v0.11.0 多農場：農場內容描述優先、無農場時回退全域 farm_context
+    farm_ctx = (farm_context_for(hass, item.get("farm_id"))
+                or str(opts.get("farm_context") or ""))
     return context_bundle(
-        item, related, states, item.get("history") or [], draft,
-        str(opts.get("farm_context") or ""),
+        item, related, states, item.get("history") or [], draft, farm_ctx,
     )
 
 
