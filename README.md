@@ -2,6 +2,8 @@
 
 Home Assistant 自訂整合：讓 AI agent（[hermes-ha-addon](https://github.com/WolframRavenwolf/hermes-ha-addon)＋本地端 LLM）隨時把農場診斷與訊息寫入 HA，並經三層觸達使用者——**Lovelace 卡片**（管理面）、**瀏覽器級全域彈層**（任何頁面）、**鈴鐺**（跨重整）。支援已知悉/延後/還原/清除、AI 提議的設備控制（窄白名單＋確認框＋管理員＋按壓重驗證）、**回覆 AI（客制指示）**與**帶入 AI 對話**（多輪長對話 session）。
 
+**v0.12.3**（鏈結實測收尾：就地更新留史＋回報路徑後援）：.224 全鏈實測確認 request_ai→agent→post_message 封閉鏈已通（請求結案 done、body_md 完整入庫）。兩個懸案結案：probe 訊息＝agent 自身的 transport 測試（非外來程序）；模擬 P-01 訊息＝被 probe 沿用 dedupe_key 就地覆蓋後清除（非刪除 bug——store 從無刪除 active 項目的路徑）。修補兩個缺口：(1) dedupe 就地更新在標題／嚴重性改變時留一筆歷史（原內容可追溯；內容相同的例行重貼不記、避免洗掉有意義歷史）；(2) 回報系統提示詞加入 REST 後援——長中文 payload 經 ha_call_service 的參數傳輸會損壞（JSON 解析錯誤，實測耗費 agent 約 10 分鐘探測），提示詞現在直接指示改用 `$HASS_URL` REST API＋Bearer `$HASS_TOKEN` 呼叫同一服務。177 式通過。
+
 **v0.12.2**（熱修：「帶入 AI 對話」按鈕修復）：修復按下「帶入 AI 對話」會卡在「帶入中…」不動、也建立不了對話的問題。原因：通知函式 `_toast` 掛到不存在的 `shadowRoot.body`（值是 undefined）、在 `chat_create` 之前就丟出例外、中斷整個按鈕流程——這個 `_toast` 實作自卡片首個實作就存在、提示從沒成功顯示過、在按鈕流程裡正好攔在 `chat_create` 之前。現在 toast 正確掛到 `shadowRoot`（`:host` 加 `position:relative` 錨定卡片）、按下後正確呼叫 `chat_create` 建立對話。已在瀏覽器實測驗證。170 式通過。
 
 **v0.12.1**（熱修：面板立即刷新）：修復「帶入 AI 對話」建好面板對話後、開著的面板最長要等 60 秒才顯示它的問題（卡片與面板沒有溝通、面板靠 60 秒輪詢）。現在 chat_create 完成時後端發 `uninus_ai_feed_chat_created` 事件、面板收到立即選取＋重載那則對話。170 式通過。

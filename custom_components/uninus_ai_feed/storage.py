@@ -244,6 +244,8 @@ class FeedStore:
         existing = self.find_by_dedupe(key) if key else None
         if existing is not None:
             item = existing
+            prev_title = str(item.get("title") or "")
+            prev_severity = str(item.get("severity") or "")
             item.update({
                 "title": normalized["title"],
                 "severity": normalized["severity"],
@@ -257,6 +259,17 @@ class FeedStore:
                 "expires_at": (now + timedelta(hours=ttl)).isoformat(),
                 "update_count": item.get("update_count", 1) + 1,
             })
+            # 就地更新會覆蓋原內容；標題或嚴重性改變時留一筆歷史，讓 dedupe
+            # upsert 可追溯（2027-01-02 .224 實測：agent 的 probe 沿用既有項目的
+            # dedupe_key，把模擬訊息覆蓋成 probe 後清除，事後完全查不到——補這個
+            # 缺口）。內容相同例行的重新張貼不記，避免洗掉有意義的歷史。
+            if normalized["title"] != prev_title or normalized["severity"] != prev_severity:
+                src = (normalized.get("source") or {}).get("name") or ""
+                self._log(
+                    item, now,
+                    f"就地更新 #{item['update_count']}（原為 {prev_severity}「{prev_title[:60]}」）",
+                    actor=src,
+                )
             # A re-posted issue revives a snoozed item and clears expiry.
             return item, False
         item = {

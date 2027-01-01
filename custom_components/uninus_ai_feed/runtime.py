@@ -607,6 +607,10 @@ AGENT_TASK_SYSTEM_PROMPT = (
     "request_id（請求訊息中的 request_id，系統會據此把請求結案為 done）、"
     "title 簡短、severity 適當、body_md 含結論與後續建議、entity_refs 帶相關設備；"
     "請求附有 dedupe_key 時沿用，就地更新原始訊息。"
+    "若 ha_call_service 因長中文 payload 回報 JSON 解析錯誤，改用終端機直接呼叫 "
+    "HA REST API 完成同一回報（POST $HASS_URL/api/services/uninus_ai_feed/post_message、"
+    "Authorization: Bearer $HASS_TOKEN；建議先將 payload 寫入暫存檔再送出，"
+    "避免 shell 跳脫損壞內容）。"
 )
 
 
