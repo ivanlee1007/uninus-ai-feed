@@ -9,8 +9,10 @@
 // v0.7.0：視覺升級（使用者核准 docs/mockups/ai-chat-panel-v0.2.html）——頁首品牌
 // 圖示＋狀態副標、訊息頭像＋時間戳、動態思考指示、提議卡狀態膠囊＋等寬碼框＋
 // ≥44px 觸控按鈕（決策 F）＋結案處理人／時間、session 相對時間、卡片化選取態。
+// v0.7.1：首刷瞬態失敗（視圖切換期間 WS 短暫中斷）→3s 一次性重試，不再卡舊狀態
+// 到輪詢週期；hass 到達前副標顯示「載入中…」而非「離線」。
 const CARD_TAG = "uninus-ai-chat-panel";
-const CARD_VERSION = "0.7.0";
+const CARD_VERSION = "0.7.1";
 const EV_CHAT_DONE = "uninus_ai_feed_chat_done";
 // 提議狀態膠囊（文字、樣式類名）
 const PROP_CHIP = {
@@ -37,6 +39,7 @@ class UninusAiChatPanel extends HTMLElement {
     this._dragging = false;      // 側欄拖曳中（阻止整棵重建）
     this._renderPending = false;
     this._sidebarW = 260;        // 側欄寬度（px，持久化）
+    this._retryT = null;         // 首刷失敗一次性重試計時器
     try {
       const w = parseInt(localStorage.getItem("uaf_chat_sidebar_w"), 10);
       if (w >= 180 && w <= 520) this._sidebarW = w;
@@ -92,6 +95,8 @@ class UninusAiChatPanel extends HTMLElement {
     this._poll = null;
     if (this._hassT) clearTimeout(this._hassT);
     this._hassT = null;
+    if (this._retryT) clearTimeout(this._retryT);
+    this._retryT = null;
   }
 
   // ---------- 時間格式 ----------
@@ -137,6 +142,14 @@ class UninusAiChatPanel extends HTMLElement {
       this._render();
     } catch (e) {
       console.warn("[uaf-chat] refresh failed", e);
+      // 瞬態失敗（視圖切換期間 WS 短暫中斷等）：一次性延遲重試——實測首刷失敗
+      // 會讓面板停在離線／空狀態直到下個輪詢週期（最長 60s）。
+      if (!this._retryT && this.isConnected) {
+        this._retryT = setTimeout(() => {
+          this._retryT = null;
+          if (this.isConnected) this._refresh();
+        }, 3000);
+      }
     }
   }
 
@@ -346,11 +359,13 @@ class UninusAiChatPanel extends HTMLElement {
     const sub = document.createElement("span");
     sub.className = "aichat-sub";
     const dot = document.createElement("i");
-    const online = !!(this._hass && this._hass.connection && this._hass.connection.connected);
+    const hasHass = !!this._hass;
+    const online = hasHass && !!(this._hass.connection && this._hass.connection.connected);
     dot.className = "aichat-dot " + (online ? "on" : "off");
+    const stateTxt = !hasHass ? "載入中…" : (online ? "已連線" : "離線");
     sub.appendChild(dot);
     sub.appendChild(document.createTextNode(
-      (online ? "已連線" : "離線") +
+      stateTxt +
       (this._sessions.length ? "・" + this._sessions.length + " 個對話" : "")));
     ht.appendChild(title);
     ht.appendChild(sub);
