@@ -1,6 +1,6 @@
 # UNiNUS AI Feed — 開發進度與交接
 
-> 快照日期：2026-12-31（深夜更新）。給新 session 接手用；隨開發進展更新本檔。
+> 快照日期：2027-01-01。給新 session 接手用；隨開發進展更新本檔。
 > 設計與決策見 [DESIGN.md](DESIGN.md)；安裝與選項見 [README](../README.md)。
 
 ## 一、目前狀態快照
@@ -8,11 +8,12 @@
 | 項目 | 狀態 |
 |---|---|
 | 倉庫 | `ivanlee1007/uninus-ai-feed`、分支 `main` |
-| 最新版本 | **v0.3.2**（commit `77c2b4d`、tag `v0.3.2`；CI 三 workflow 全綠） |
-| 測試 | **74 passed**（測試 venv：HA 2025.12.0） |
-| .222 已裝 | **v0.3.2 已部署並驗證運行中**（Marketplace 倉庫 id `1518131622`；md_url／resource 皆 `?v=0.3.2`、entry `loaded`、卡片頁腳 v0.3.2） |
-| .222 E2E | **全數通過**（見§三）；送達複驗：key 已填、HTTP 200 送達成功、結案鏈實測通過；**殘留：add-on agent 未自動回報**（見§三末） |
-| .222 add-on | **v1.3.19 已重裝；容器執行中但內部服務全死**（8080／8443 拒絕連線、監聽 70+ 分鐘無起色）；根因分析與三個替代方案見§七；**待使用者決定** |
+| 最新版本 | **v0.5.1**（commit `94470e0`、tag `v0.5.1`；修復 chat 指令常數遮罩殘留——見§九） |
+| 測試 | **113 passed**（測試 venv：HA 2025.12.0；含 v0.5.1 新增 `test_ws_contract.py` 3 式） |
+| .224 已裝 | **v0.5.1 已部署並驗證運行中**（Marketplace 倉庫 id `1518131622`；資源收斂 `?v=0.5.1`、entry `01MB8B3SNCNNVB8QNT60JKY8AZ` loaded、六服務齊全、`chat_send`／`chat_resolve_proposal` 指令註冊驗證通過、儀表板「AI 農場診斷」view 兩卡渲染正常——見§九） |
+| .224 add-on | Wolfram hermes v1.3.19 運行正常（8443 `/health` OK、`/v1/health` hermes 1.1.2）；**`homeassistant_token`（LLA）仍空——agent 回報閉環待使用者建立 LLA 後驗證** |
+| .222 | **正式站、已凍結**（使用者指示：不要再碰；AI-feed 測試堆疊已遷 .224） |
+| .223 | 已棄用 |
 
 ## 二、v0.3.2：REST 回傳值暴露（2026-12-31 深夜）
 
@@ -239,3 +240,49 @@ chat 裡）。add-on 恢復後照§五-6 收尾。
   有在做事，待閉環驗證）。
 - **注意**：.224 同為 2026.12.4——§七 bugs-1（reload 後服務消失）與 bugs-2（LLA API 壞）同樣
   適用；測試機核心重啟無正式站顧忌。
+
+## 九、v0.4.0→v0.5.1：AI 對話面板、確認模式與指令常數事故（2027-01-01）
+
+**開發脈絡**（接§八，本區補記 v0.3.3 之後的版本演進）：
+- v0.3.3–v0.3.6：送達競態修復、agent 回報修正（system prompt 點名 ha_call_service）、
+  reload bug 修復（§七 bugs-1）、送達逾時策略 C（逾時改標 processing 延後結案）。
+- v0.4.0–v0.4.1：AI 對話面板（方案 2）——chat session 儲存、`hermes_chat`（解析 OpenAI
+  回應、`X-Hermes-Session-Id` 複用）、chat WS 指令、`uninus-ai-chat-panel` 卡片、資源
+  自動註冊泛化為多路徑（`CARD_RESOURCE_PATHS`）。
+- v0.5.0：chat 內確認卡片（確認模式實作）——`uaf-proposal` 代碼塊解析
+  （`extract_proposals`）、提議儲存（綁 session、上限 50）、`chat_resolve_proposal`
+  WS 指令（確認走 execute_action 同款安全驗證：管理員＋allowlist＋實體存在＋按執行時
+  重驗證；拒絕則記錄）。
+
+**v0.5.1 事故與修復**（commit `94470e0`）：
+- **缺陷**：`const.py` 的 `WS_CHAT_SEND` 與 `WS_CHAT_RESOLVE_PROPOSAL` 值自 v0.4.0 起
+  遭編輯管線遮罩殘留破壞成佔位字串（hex `756e2a2a2a`，存在於 v0.4.0/v0.4.1/v0.5.0
+  全部 tag 物件）——後端把這兩支 chat 指令註冊在錯誤名稱下，前端呼叫正確名稱必然
+  `unknown_command`。**對話面板的送出與「確認執行／拒絕」按鈕自 v0.4.0 起實際無法使用**；
+  當時 110 式測試全過，因為沒有任何測試釘住常數值。
+- **修復**：還原兩個常數值（與前端字面值交叉驗證、hex 逐字節核對）；新增
+  `tests/test_ws_contract.py` 契約測試 3 式（WS_* 常數形狀、前端 `www/*.js` 字面值
+  ⊆ 後端常數集合、套件原始碼無遮罩殘留標記）——TDD 先紅後綠；113 式通過、CI 全綠。
+  另修復 README 使用例的 token 佔位符殘留。
+- **教訓**：寫入原始碼後必須以 hex/codepoint 層級讀回驗證關鍵常數值（遮罩殘留對
+  scan/shortlist/s2tw 三道閘門不可見——它們只掃 CJK）；契約測試是這類事故的最後防線。
+
+**.224 現況**（2027-01-01 驗證）：
+- 上個 session 在「移除→重裝」中途斷線，config entry 未重建（整合未載入、服務與資源
+  全空、卡片 JS 404）。本 session 已重建：REST config flow 建立 entry
+  `01MB8B3SNCNNVB8QNT60JKY8AZ`（loaded），選項 hermes_base_url=`https://192.168.1.224:8443`、
+  verify_ssl=false、model=local；**`hermes_api_key` 留空待使用者填**（秘密、助理不代輸入；
+  值＝add-on access_password）。
+- Marketplace 更新至 v0.5.1 → 核心重啟（.224 為 VM、開機快，停機數秒屬正常）→ 運行世代
+  驗證全過：`chat_send`／`chat_resolve_proposal` 幽靈探測回 `not_found`（指令已註冊）、
+  資源收斂 `?v=0.5.1`、靜檔 0.5.1、六服務齊全、chat session 與 feed 資料跨重啟持久。
+- 儀表板「UNiNUS」dashboard 已有「AI 農場診斷」view（path `ai_feed`）：feed 卡＋對話面板
+  兩卡渲染正常（截圖驗證：頁腳 v0.5.1、篩選 pills、診斷條目、「⚡ 請 AI 立即診斷」與
+  「+ 新對話」按鈕在場、無錯誤卡）。
+- **待補**：① 使用者填 `hermes_api_key` → 實測 chat_send 送達 agent＋回報閉環；
+  ② LLA（Profile UI 建立→add-on `homeassistant_token`→重啟 add-on）→ agent 主動回報
+  閉環；③ 確認模式端到端實測（agent 輸出 uaf-proposal→面板確認卡→確認執行/拒絕）。
+- **測試殘留**：chat session「__probe__」（空、無刪除指令可清——storage 有 delete_chat
+  但未經 WS/服務暴露；無害，CHAT_MAX_SESSIONS 修剪會自然淘汰）。feed 有 1 則 active
+  警告條目「全場診斷：HA 上未發現任何農場感測實體」（上個 session 的實測產物，留著當
+  渲染驗證素材；要清可用 clear 服務）。
