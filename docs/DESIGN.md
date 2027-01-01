@@ -176,8 +176,14 @@ update_count+1、重設 expires_at）而不是新增訊息；前端以 id+update
    白名單以**當下** Options 重算、目標限 entity_refs、實體存在檢查；全部通過才呼叫服務；
    成敗都記入該訊息動作歷史（稽核）。
 3. **意圖區分**：使用者輸入的文字＝使用者意圖（agent 以其權杖執行＋稽核）；
-   AI 提議的按鈕＝模型輸出（受上述白名單約束）。可選「確認模式」：高危操作 agent 只提議
-   不執行，由使用者按確認按鈕（P2）。
+   AI 提議的按鈕＝模型輸出（受上述白名單約束）。「確認模式」已於 v0.10.0 實作：Options
+   `propose_only_mode` 開啟時，start_chat 帶入與 request_ai 送達的 system prompt 附加
+   「只提議不執行」嚴格指示（對話面板的提示詞本來就要求只提議）；硬隔離另可限制
+   agent 權杖的服務權限（部署面）。
+3b. **提議生命週期（v0.10.0）**：pending 提議超過 `proposal_ttl_hours`（預設 24、
+   0＝不過期）自動標記 expired（chat_list 掃描、冪等）；expired 與已結案提議同樣
+   失去確認資格（resolve 拒非 pending）。有新提議時發 persistent_notification
+   （每 session 一條、可覆寫），無 pending 時冪等撤除——面板沒開也收得到。
 4. **權杖**：agent 用專用、可撤銷的 long-lived access token（只給本整合所需服務權限）。
 5. **前端渲染**：所有項目文字以 textContent 建立（結構上免疫 XSS）；body_md P1 以純文字
    呈現（Markdown 渲染列 P2，實作時必須 sanitize）。
@@ -273,8 +279,9 @@ update_count+1、重設 expires_at）而不是新增訊息；前端以 id+update
   （/webapp/window-session）要求同源 Origin、launch ticket 另限「server 使用者擁有之
   連線」；credentials 只經 sessionStorage 進瀏覽器、明確不進 URL——整合端無從構成可
   分享之 session deep link。§8 方案 1 後備已實作（feed 卡「帶入 AI 對話／繼續對話
-  （session-xxxx）」＋複製上下文＋開啟 Webapp）。**仍列 P2 延期**：確認模式細化（待
-  使用者明示）、多農場/多作物綁定（結構變更，待使用者決定）。
+  （session-xxxx）」＋複製上下文＋開啟 Webapp）。確認模式細化已於 v0.10.0 完成
+  （提議鈴鐺通知＋TTL 過期＋propose_only_mode 只提議開關，見 §6.3b）。
+  **仍列 P2 延期**：多農場/多作物綁定（結構變更，待使用者決定方向與範圍）。
 - **P3（v2 願景）**：UNiNUS Notification Hub 統一層。
 
 ## 13. 驗證計畫（.223，僅此環境）

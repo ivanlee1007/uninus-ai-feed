@@ -7,6 +7,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+from datetime import datetime, timedelta
 from typing import Any, Optional
 
 from homeassistant.core import HomeAssistant
@@ -23,6 +24,8 @@ from .const import (
     MIRROR_PUSH_SERVICE,
     NOTIF_ID_PREFIX,
     POPUP_POLICY_DEFAULTS,
+    PROP_NOTIFY_PREFIX,
+    PROPOSAL_TTL_HOURS_DEFAULT,
     RATE_LIMIT_PER_MIN_DEFAULT,
     SEVERITY_LABELS,
 )
@@ -52,6 +55,8 @@ DEFAULTS: dict[str, Any] = {
     "ttl_hours": DEFAULT_TTL_HOURS,
     "snooze_default_hours": DEFAULT_SNOOZE_HOURS,
     "rate_limit_per_min": RATE_LIMIT_PER_MIN_DEFAULT,
+    "proposal_ttl_hours": PROPOSAL_TTL_HOURS_DEFAULT,
+    "propose_only_mode": False,
 }
 
 
@@ -371,6 +376,97 @@ async def hermes_chat_stream(hass: HomeAssistant, session_id: Optional[str],
                 return True, full
     except Exception as exc:  # noqa: BLE001
         return False, f"{type(exc).__name__}: {exc}"
+
+
+# --- 提議過期與通知（v0.10.0 確認模式細化）---------------------------------
+
+PROPOSE_ONLY_DIRECTIVE = (
+    "\n\n【只提議模式】本次工作階段禁止直接執行任何設備操作服務——即使使用者"
+    "以文字指示。所有設備操作都必須輸出 uaf-proposal 提議代碼塊，由使用者在"
+    "介面上確認後才執行。"
+)
+
+
+def propose_only_directive(opts: dict) -> str:
+    """propose_only_mode 開啟時附加到 agent system prompt 的指示文字（c）。"""
+    return PROPOSE_ONLY_DIRECTIVE if opts.get("propose_only_mode") else ""
+
+
+def proposal_notify_id(session_id: str) -> str:
+    """persistent_notification id（每 session 一條、內容可覆寫）。"""
+    return f"{PROP_NOTIFY_PREFIX}_{session_id}"
+
+
+def _pending_count(chat: dict) -> int:
+    return sum(1 for p in chat.get("proposals", []) or []
+               if p.get("status") == "pending")
+
+
+def expire_stale_proposals(chats: dict, ttl_hours: int,
+                           now: Optional[datetime] = None) -> int:
+    """把超過 TTL 的 pending 提議標記為 expired（b：防舊提議誤執行）。
+
+    ttl_hours<=0 為永不過期；無 created_at 的提議不檢查（相容舊資料）。
+    回傳標記數。結案路徑（resolve／execute）本就拒非 pending——expired
+    自動失去確認資格。
+    """
+    if not ttl_hours or ttl_hours <= 0:
+        return 0
+    now = now or dt_util.now()
+    cutoff = now - timedelta(hours=float(ttl_hours))
+    n = 0
+    for chat in chats.values():
+        for p in chat.get("proposals", []) or []:
+            if p.get("status") != "pending":
+                continue
+            created = p.get("created_at")
+            if not created:
+                continue
+            ts = dt_util.parse_datetime(created)
+            if ts is None:
+                continue
+            if ts.tzinfo is None:
+                ts = ts.replace(tzinfo=dt_util.DEFAULT_TIME_ZONE)
+            if ts < cutoff:
+                p["status"] = "expired"
+                p["resolved_at"] = now.isoformat()
+                p["actor"] = "system"
+                p["result"] = "超過未確認期限，自動過期"
+                n += 1
+    return n
+
+
+def notify_pending_proposals(hass: HomeAssistant, chat: dict) -> None:
+    """(a) 有 pending 提議時立即發鈴鐺通知（面板沒開也看得見）。"""
+    n = _pending_count(chat)
+    if n <= 0:
+        return
+    hass.components.persistent_notification.async_create(
+        _proposal_notify_message(chat, n), "AI 設備操作提議待確認",
+        proposal_notify_id(chat["id"]))
+
+
+def _proposal_notify_message(chat: dict, n: int) -> str:
+    return (f"對話「{chat.get('title') or chat.get('id')}」有 {n} 筆設備操作"
+            f"提議待確認——請前往 AI 對話面板處理。")
+
+
+def sync_proposal_notify(hass: HomeAssistant, chats: list) -> None:
+    """冪等同步：有 pending 就更新通知內容、沒有就 dismiss。
+
+    涵蓋所有結案路徑（確認／拒絕／過期／session 刪除）——chat_list 在每次
+    面板刷新都會被呼叫，通知不會殘留。async_dismiss 對不存在的 id 是安全
+    no-op。
+    """
+    pn = hass.components.persistent_notification
+    for chat in chats:
+        nid = proposal_notify_id(chat["id"])
+        n = _pending_count(chat)
+        if n > 0:
+            pn.async_create(_proposal_notify_message(chat, n),
+                            "AI 設備操作提議待確認", nid)
+        else:
+            pn.async_dismiss(nid)
 
 
 def build_context_bundle(hass: HomeAssistant, item: dict, draft: str = "") -> str:

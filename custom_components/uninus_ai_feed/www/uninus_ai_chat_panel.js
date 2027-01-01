@@ -17,8 +17,9 @@
 // 仍為權威結案（整棵刷新＋持久化）；串流氣泡跟底僅在已黏底時（不拉走歷史閱讀）。
 // v0.9.1：空累積不發事件／不動 DOM——思考期不再提前換成空氣泡（實機實測
 // agent 思考期可達 5s＋，空氣泡會被誤判凍結）。
+// v0.10.0：確認模式細化——提議過期膠囊（已過期、無按鈕）、只提議模式副標。
 const CARD_TAG = "uninus-ai-chat-panel";
-const CARD_VERSION = "0.9.1";
+const CARD_VERSION = "0.10.0";
 const EV_CHAT_DONE = "uninus_ai_feed_chat_done";
 const EV_CHAT_CHUNK = "uninus_ai_feed_chat_chunk";
 // 提議狀態膠囊（文字、樣式類名）
@@ -27,6 +28,7 @@ const PROP_CHIP = {
   executed: ["✓ 已執行", "executed"],
   rejected: ["✗ 已拒絕", "rejected"],
   failed: ["✗ 執行失敗", "failed"],
+  expired: ["已過期", "expired"],
 };
 
 class UninusAiChatPanel extends HTMLElement {
@@ -40,6 +42,7 @@ class UninusAiChatPanel extends HTMLElement {
     this._pending = new Set();   // 等待 agent 回應的 session id
     this._draft = "";            // 目前 session 的輸入框文字
     this._isAdmin = false;       // 管理員才可確認執行提議
+    this._proposeOnly = false;   // 只提議模式（chat_list 回應；副標顯示）
     this._poll = null;
     this._hassT = null;          // hass 更新去抖計時器
     this._scrollBottom = false;  // 下一次 render 強制捲底（使用者動作觸發）
@@ -139,6 +142,7 @@ class UninusAiChatPanel extends HTMLElement {
       if (gen !== this._gen) return; // stale
       this._sessions = res.chats || [];
       this._isAdmin = !!res.is_admin;
+      this._proposeOnly = !!res.propose_only;
       // 最後一封是 assistant 回應 → 清除該 session 的 pending
       for (const id of Array.from(this._pending)) {
         const s = this._sessions.find((x) => x.id === id);
@@ -423,6 +427,7 @@ class UninusAiChatPanel extends HTMLElement {
     sub.appendChild(dot);
     sub.appendChild(document.createTextNode(
       stateTxt +
+      (this._proposeOnly ? "・只提議" : "") +
       (this._sessions.length ? "・" + this._sessions.length + " 個對話" : "")));
     ht.appendChild(title);
     ht.appendChild(sub);
@@ -792,7 +797,7 @@ class UninusAiChatPanel extends HTMLElement {
   border:1px solid rgba(230,81,0,.35)}
 .aichat-chip.executed{color:var(--success-color,#2e7d32);background:rgba(46,125,50,.10);
   border:1px solid rgba(46,125,50,.35)}
-.aichat-chip.rejected,.aichat-chip.failed{opacity:.75;background:var(--soft);
+.aichat-chip.rejected,.aichat-chip.failed,.aichat-chip.expired{opacity:.75;background:var(--soft);
   border:1px solid var(--br)}
 .aichat-prop-label{font-size:13px;font-weight:600;margin-top:6px}
 .aichat-prop-detail{font-size:11.5px;opacity:.8;margin-top:3px;word-break:break-word}

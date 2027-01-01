@@ -26,6 +26,7 @@ from .const import (
     DOMAIN,
     EVENT_CHAT_CHUNK,
     EVENT_CHAT_DONE,
+    PROPOSAL_TTL_HOURS_DEFAULT,
     WS_CHAT_CREATE,
     WS_CHAT_DELETE,
     WS_CHAT_LIST,
@@ -42,6 +43,7 @@ from .const import (
 from .runtime import (
     CHAT_SYSTEM_PROMPT,
     build_context_bundle,
+    expire_stale_proposals,
     fire_item_event,
     get_allowlist,
     get_options,
@@ -49,6 +51,10 @@ from .runtime import (
     hermes_chat,
     hermes_chat_stream,
     hermes_post,
+    notify_pending_proposals,
+    proposal_notify_id,
+    propose_only_directive,
+    sync_proposal_notify,
 )
 from .validation import extract_proposals, service_allowed
 
@@ -222,7 +228,8 @@ def async_setup(hass: HomeAssistant) -> None:
                 [
                     {"role": "system",
                      "content": "你是 UNiNUS 農場助理。以下上下文由 AI 診斷 feed 帶入，"
-                                "請以多輪對話方式與使用者討論處置方案；需要查證時使用 HA 工具。"},
+                                "請以多輪對話方式與使用者討論處置方案；需要查證時使用 HA 工具。"
+                                + propose_only_directive(opts)},
                     {"role": "user", "content": bundle},
                 ],
                 session_id=session_id,
@@ -244,11 +251,26 @@ def async_setup(hass: HomeAssistant) -> None:
     @websocket_api.websocket_command({vol.Required("type"): WS_CHAT_LIST})
     @websocket_api.async_response
     async def ws_chat_list(hass: Any, connection: Any, msg: dict) -> None:
-        """AI 對話面板：session 清單（含訊息；v1 面板一次載入全部）。"""
+        """AI 對話面板：session 清單（含訊息；v1 面板一次載入全部）。
+
+        v0.10.0：先跑提議過期掃描（b）＋鈴鐺通知冪等同步（a：無 pending
+        即 dismiss），並回傳 propose_only 旗標（面板副標）。
+        """
         store = get_store(hass)
+        opts = get_options(hass)
+        ttl = opts.get("proposal_ttl_hours", PROPOSAL_TTL_HOURS_DEFAULT)
+        try:
+            ttl = int(ttl)
+        except (TypeError, ValueError):
+            ttl = PROPOSAL_TTL_HOURS_DEFAULT
+        if expire_stale_proposals(store.chats, ttl):
+            await store.async_save()
+        chats = store.list_chats()
+        sync_proposal_notify(hass, chats)
         connection.send_result(msg["id"], {
-            "chats": store.list_chats(),
+            "chats": chats,
             "is_admin": _connection_is_admin(connection),
+            "propose_only": bool(opts.get("propose_only_mode")),
         })
 
     @websocket_api.websocket_command({
@@ -301,6 +323,7 @@ def async_setup(hass: HomeAssistant) -> None:
             store.add_history(item["id"], _connection_actor(connection),
                               f"帶入 AI 對話（面板）：{chat['id']}{detail}")
         await store.async_save()
+        notify_pending_proposals(hass, chat)  # v0.10.0 (a)：前置寫入產生提議時通知
         connection.send_result(msg["id"], {"chat": chat, "seeded": seeded, "detail": detail})
 
     @websocket_api.websocket_command({
@@ -356,6 +379,7 @@ def async_setup(hass: HomeAssistant) -> None:
                 content = f"（agent 回應失敗：{content[:160]}）"
             store.add_chat_message(chat["id"], "assistant", content)
             await store.async_save()
+            notify_pending_proposals(hass, chat)  # v0.10.0 (a)：有提議立即鈴鐺通知
             hass.bus.async_fire(EVENT_CHAT_DONE, {
                 "session_id": chat["id"], "ok": ok, "content": content,
                 "proposals": n_props,
@@ -457,6 +481,9 @@ def async_setup(hass: HomeAssistant) -> None:
             return
         store.delete_chat(msg["session_id"])
         await store.async_save()
+        # v0.10.0：session 刪除→同步撤除該 session 的鈴鐺通知（若有 pending 提議）
+        hass.components.persistent_notification.async_dismiss(
+            proposal_notify_id(msg["session_id"]))
         connection.send_result(msg["id"], {"ok": True})
 
     websocket_api.async_register_command(hass, ws_list)

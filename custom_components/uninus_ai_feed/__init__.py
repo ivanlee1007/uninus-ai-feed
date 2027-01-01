@@ -55,6 +55,7 @@ from .const import (
 from .rate_limit import SlidingWindowLimiter
 from .runtime import (
     AGENT_TASK_SYSTEM_PROMPT,
+    propose_only_directive,
     actor_name,
     build_context_bundle,
     dismiss_notification,
@@ -668,7 +669,8 @@ def _make_request(hass: HomeAssistant):
             parts.append("【請求】\n" + prompt)
             ok, text = await hermes_post(
                 hass,
-                [{"role": "system", "content": AGENT_TASK_SYSTEM_PROMPT},
+                [{"role": "system",
+                  "content": AGENT_TASK_SYSTEM_PROMPT + propose_only_directive(opts)},
                  {"role": "user", "content": "\n\n".join(parts)}],
             )
             # v0.3.3：agent 可能在送達呼叫同期間就已回報（post_message 先於

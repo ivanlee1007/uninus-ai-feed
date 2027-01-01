@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 DOMAIN = "uninus_ai_feed"
-VERSION = "0.9.1"
+VERSION = "0.10.0"
 
 # --- platforms / static assets ---
 STATIC_URL_PATH = "/uninus_ai_feed"
@@ -42,6 +42,10 @@ EVENT_ITEM = "uninus_ai_feed_event"          # op + item summary (module/card re
 EVENT_REQUEST = "uninus_ai_feed_request"     # request status changes
 EVENT_CHAT_DONE = "uninus_ai_feed_chat_done"    # chat 回應完成（面板整棵刷新）
 EVENT_CHAT_CHUNK = "uninus_ai_feed_chat_chunk"  # chat 串流累計文字（v0.9.0；面板增量渲染）
+
+# --- 提議：過期與通知（v0.10.0 確認模式細化）---
+PROPOSAL_TTL_HOURS_DEFAULT = 24                # pending 提議自動過期期限（0＝不過期）
+PROP_NOTIFY_PREFIX = "uninus_ai_feed_proposal"   # persistent_notification id 前綴（每 session 一條）
 
 # --- storage ---
 STORAGE_KEY = f"{DOMAIN}_feed"

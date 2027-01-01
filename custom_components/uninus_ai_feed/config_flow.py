@@ -19,6 +19,7 @@ from .const import (
     DEFAULT_SNOOZE_HOURS,
     DEFAULT_TTL_HOURS,
     DOMAIN,
+    PROPOSAL_TTL_HOURS_DEFAULT,
     RATE_LIMIT_PER_MIN_DEFAULT,
     RATE_LIMIT_PER_MIN_MAX,
 )
@@ -80,6 +81,13 @@ def _options_schema() -> vol.Schema:
                     mode=selector.NumberSelectorMode.BOX,
                 )
             ),
+            vol.Optional("proposal_ttl_hours", default=PROPOSAL_TTL_HOURS_DEFAULT): selector.NumberSelector(
+                selector.NumberSelectorConfig(
+                    min=0, max=720, step=1,
+                    mode=selector.NumberSelectorMode.BOX,
+                )
+            ),
+            vol.Optional("propose_only_mode", default=False): selector.BooleanSelector(),
             vol.Optional("snooze_default_hours", default=str(DEFAULT_SNOOZE_HOURS)): selector.SelectSelector(
                 selector.SelectSelectorConfig(
                     options=[
