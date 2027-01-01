@@ -19,7 +19,7 @@
 // agent 思考期可達 5s＋，空氣泡會被誤判凍結）。
 // v0.10.0：確認模式細化——提議過期膠囊（已過期、無按鈕）、只提議模式副標。
 const CARD_TAG = "uninus-ai-chat-panel";
-const CARD_VERSION = "0.10.1";
+const CARD_VERSION = "0.10.2";
 const EV_CHAT_DONE = "uninus_ai_feed_chat_done";
 const EV_CHAT_CHUNK = "uninus_ai_feed_chat_chunk";
 // 提議狀態膠囊（文字、樣式類名）
@@ -340,7 +340,10 @@ class UninusAiChatPanel extends HTMLElement {
       }
     } else {
       // 結案：處理人＋時間（actor／resolved_at 由後端 storage 記錄）
-      const verb = status === "executed" ? "確認" : "拒絕";
+      // v0.10.2：動詞依狀態精確（expired 顯示「自動過期」而非誤導的「拒絕」）
+      const VERBS = { executed: "確認", rejected: "拒絕",
+                      failed: "失敗", expired: "自動過期" };
+      const verb = VERBS[status] || "處理";
       const st = document.createElement("div");
       st.className = "aichat-prop-status";
       const who = p.actor || "—";
