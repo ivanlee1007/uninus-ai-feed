@@ -2,6 +2,14 @@
 
 Home Assistant 自訂整合：讓 AI agent（[hermes-ha-addon](https://github.com/WolframRavenwolf/hermes-ha-addon)＋本地端 LLM）隨時把農場診斷與訊息寫入 HA，並經三層觸達使用者——**Lovelace 卡片**（管理面）、**瀏覽器級全域彈層**（任何頁面）、**鈴鐺**（跨重整）。支援已知悉/延後/還原/清除、AI 提議的設備控制（窄白名單＋確認框＋管理員＋按壓重驗證）、**回覆 AI（客制指示）**與**帶入 AI 對話**（多輪長對話 session）。
 
+**v0.4.0**（AI 對話面板，方案 2）：HA 內建「AI 對話」面板——session 清單＋聊天視圖。
+後端：chat session 儲存（FeedStore、與 feed 同持久化）＋`hermes_chat`（解析 OpenAI 回應取
+assistant 完整回覆、`X-Hermes-Session-Id` 複用）＋三支 WS 指令（`chat_list`／`chat_create`／
+`chat_send`）＋`chat_done` 事件。前端：`uninus-ai-chat-panel` 卡片（session 清單側邊欄＋聊天
+視圖＋輸入框，vanilla HTMLElement＋shadow DOM、與現有卡片一致、跟隨 HA 主題變數）。確認模式
+納進系統提示（設備操作只提議、使用者確認後才執行）。v1 非串流（回應一次回來）；串流（SSE
+逐塊）列其後加強。93 式通過。
+
 **v0.3.6**（送達逾時策略 C）：送達逾時不再標 failed——維持 processing 延後結案。add-on
 冷啟動時第一則可能 120s 內回不來，但 server 端其實還在處理、之後會回報；舊邏輯會立即標
 failed（錯殺）。現在逾時（TimeoutError 等）維持 processing、agent 回報時 post_message 正常
