@@ -587,4 +587,4 @@ root（home-assistant→…→hui-grid-section），BFS 須穿透最底層；重
 - **後端零變更**：session 已帶 `farm_id`（v0.11.0 實作），面板純前端過濾。
 - **測試**：168 passed（面板為 JS、node --check OK）。
 
-**.224 現況**：v0.11.2 部署＋E2E 後補記。
+**.224 現況**：v0.11.2 部署（4 檔 sha256 match、check_config valid、重啟完成；卡片頁尾確認 v0.11.2）。E2E：agent 瀏覽器無法渲染 Lovelace 視圖（環境限制、與 .223 教訓同源——hui-sections-view 缺失、根總覽亦空白，與卡片程式碼無關）→ 視覺驗證交使用者瀏覽器：使用者確認側欄農場 chip 列渲染（全部／🌾驗證農場A／🌾驗證農場B）、點擊收窄 session 清單至該農場、點全部還原。驗證資料（2 農場、2 綁定 session）已清理（sub_after=0、僅剩原有 session）。
