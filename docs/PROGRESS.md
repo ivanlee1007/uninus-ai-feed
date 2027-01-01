@@ -603,4 +603,4 @@ root（home-assistant→…→hui-grid-section），BFS 須穿透最底層；重
 
 **測試**：168 passed；node --check OK；繁中閘門 CLEAN。
 
-**.224 現況**：部署處理中——File editor ingress 回 401（ingress token 失效＋session cookie 從自動化設不進、fetchWithAuth 亦 401），改與使用者商量部署通道。Webapp 直開（hermes_webapp_url）待使用者提供網址後另行設定。
+**.224 現況**：v0.11.3 已透過 Marketplace 部署（installed_version=v0.11.3；服務中的 feed_card.js 繞過快取 fetch 確認含 _chatPending／_legacyCopy 標記）。Marketplace 在 .224 可用——使用者先透過 Marketplace 面板成功更新到 v0.11.2，再本版改由 Marketplace WS 安裝（refresh → releases 確認 v0.11.3 → install → installed_version 立即收斂），先前 core#191838「hacs.json missing」的顧慮未再現；File editor ingress 401 是死路、已棄。待使用者硬重新整理瀏覽器驗證按鈕回饋。Webapp 直開（hermes_webapp_url）待使用者提供網址後另行設定。
