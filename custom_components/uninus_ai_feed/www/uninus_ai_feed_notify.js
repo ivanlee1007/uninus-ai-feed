@@ -163,6 +163,7 @@
 .uaf-toast.critical{border-left-color:#c62828}.uaf-toast.warning{border-left-color:#e08a00}.uaf-toast.info{border-left-color:#2e7d32}
 .uaf-toast .uaf-t{font-weight:700;font-size:12.5px;margin:2px 0}
 .uaf-toast .uaf-x{position:absolute;top:6px;right:8px;cursor:pointer;opacity:.5;background:none;border:none;color:inherit}
+.uaf-dlg,.uaf-toast,.uaf-mini-toast{user-select:text;-webkit-user-select:text}
 .uaf-toast .uaf-x:hover{opacity:1}
 .uaf-toast .uaf-bar{position:absolute;left:0;bottom:0;height:2px;background:currentColor;opacity:.35;width:100%}
 .uaf-more{align-self:flex-end;font-size:11px;opacity:.7;padding:2px 8px}

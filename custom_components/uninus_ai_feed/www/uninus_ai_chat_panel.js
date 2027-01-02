@@ -19,7 +19,7 @@
 // agent 思考期可達 5s＋，空氣泡會被誤判凍結）。
 // v0.10.0：確認模式細化——提議過期膠囊（已過期、無按鈕）、只提議模式副標。
 const CARD_TAG = "uninus-ai-chat-panel";
-const CARD_VERSION = "0.12.3";
+const CARD_VERSION = "0.12.4";
 const EV_CHAT_DONE = "uninus_ai_feed_chat_done";
 const EV_CHAT_CHUNK = "uninus_ai_feed_chat_chunk";
 const EV_CHAT_CREATED = "uninus_ai_feed_chat_created";  // v0.12.1
@@ -55,6 +55,25 @@ class UninusAiChatPanel extends HTMLElement {
     this._renderPending = false;
     this._sidebarW = 260;        // 側欄寬度（px，持久化）
     this._retryT = null;         // 首刷失敗一次性重試計時器
+    // v0.12.4：選取保護——sections 檢視外層為 user-select:none，:host 以 text
+    // 覆寫；mousedown→click 位移 >6px 視為選取拖曳，攔截 click 避免誤觸
+    // 切換 session 重建清掉進行中的選取。
+    this._lastRaw = null;        // 前次 _refresh 回應指紋（相同則跳過重建）
+    this._downXY = null;
+    this._onDownCap = (ev) => { this._downXY = [ev.clientX, ev.clientY]; };
+    this._onClickCap = (ev) => {
+      const d = this._downXY;
+      this._downXY = null;
+      if (!d) return;
+      const dx = ev.clientX - d[0];
+      const dy = ev.clientY - d[1];
+      if (dx * dx + dy * dy > 36) {   // >6px＝選取拖曳，非 click
+        ev.stopPropagation();
+        ev.preventDefault();
+      }
+    };
+    this.addEventListener("mousedown", this._onDownCap, true);
+    this.addEventListener("click", this._onClickCap, true);
     try {
       const w = parseInt(localStorage.getItem("uaf_chat_sidebar_w"), 10);
       if (w >= 180 && w <= 520) this._sidebarW = w;
@@ -120,6 +139,8 @@ class UninusAiChatPanel extends HTMLElement {
     this._hassT = null;
     if (this._retryT) clearTimeout(this._retryT);
     this._retryT = null;
+    this.removeEventListener("mousedown", this._onDownCap, true);
+    this.removeEventListener("click", this._onClickCap, true);
   }
 
   // ---------- 時間格式 ----------
@@ -149,6 +170,11 @@ class UninusAiChatPanel extends HTMLElement {
     try {
       const res = await this._hass.callWS({ type: "uninus_ai_feed/chat_list" });
       if (gen !== this._gen) return; // stale
+      // v0.12.4：變更檢測——chat_list 回應相同即跳過重建。hass 狀態變化
+      // （400ms 去抖刷新）與輪詢否則會不斷清掉進行中的選取。
+      const raw = JSON.stringify(res);
+      if (raw === this._lastRaw) return;
+      this._lastRaw = raw;
       this._sessions = res.chats || [];
       this._isAdmin = !!res.is_admin;
       this._proposeOnly = !!res.propose_only;
@@ -754,7 +780,7 @@ class UninusAiChatPanel extends HTMLElement {
     if (this.shadowRoot.querySelector("style")) return;
     const st = document.createElement("style");
     st.textContent = `
-:host{display:block;height:clamp(480px,72vh,860px)}
+:host{display:block;height:clamp(480px,72vh,860px);user-select:text;-webkit-user-select:text}
 .aichat{--br:rgba(120,140,170,.35);--soft:rgba(120,140,170,.1);
   display:flex;flex-direction:column;height:100%;
   background:var(--card-background-color,#fff);color:var(--primary-text-color,#1c2430);

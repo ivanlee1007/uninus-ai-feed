@@ -5,7 +5,7 @@
 // （uninus_ai_feed_md.js，dynamic import + 純文字 fallback）、重渲染期間
 // 的焦點/彈窗滾動保存（family 慣例，源自 device-monitor-center v0.8.3/0.8.13）。
 const CARD_TAG = "uninus-ai-feed-card";
-const CARD_VERSION = "0.12.3";
+const CARD_VERSION = "0.12.4";
 const EV = "uninus_ai_feed_event";
 const SEV_LABEL = { critical: "緊急", warning: "警告", info: "資訊" };
 const CAT_LABEL = { irrigation: "灌溉", climate: "環境", device: "設備", pest: "病蟲害", insight: "AI 洞察", system: "系統" };
@@ -43,6 +43,25 @@ class UninusAiFeedCard extends HTMLElement {
     // v0.2.0: POPUP full-view state (mockup card-v0.2.html §POPUP)
     this._popup = null;          // item id or null
     this._escBound = false;
+    // v0.12.4：選取保護——sections 檢視外層為 user-select:none，:host 以 text
+    // 覆寫；mousedown→click 位移 >6px 視為選取拖曳，攔截 click 避免誤觸
+    // 展開/POPUP 與 _render 清掉進行中的選取。
+    this._lastRaw = null;        // 前次 _refresh 回應指紋（相同則跳過重建）
+    this._downXY = null;
+    this._onDownCap = (ev) => { this._downXY = [ev.clientX, ev.clientY]; };
+    this._onClickCap = (ev) => {
+      const d = this._downXY;
+      this._downXY = null;
+      if (!d) return;
+      const dx = ev.clientX - d[0];
+      const dy = ev.clientY - d[1];
+      if (dx * dx + dy * dy > 36) {   // >6px＝選取拖曳，非 click
+        ev.stopPropagation();
+        ev.preventDefault();
+      }
+    };
+    this.addEventListener("mousedown", this._onDownCap, true);
+    this.addEventListener("click", this._onClickCap, true);
   }
 
   setConfig(config) {
@@ -85,6 +104,8 @@ class UninusAiFeedCard extends HTMLElement {
     if (this._poll) clearInterval(this._poll);
     this._poll = null;
     this._unbindEsc();
+    this.removeEventListener("mousedown", this._onDownCap, true);
+    this.removeEventListener("click", this._onClickCap, true);
   }
 
   // ---------- data ----------
@@ -97,6 +118,12 @@ class UninusAiFeedCard extends HTMLElement {
         limit: this._config.max_items || 20,
       });
       if (gen !== this._gen) return; // stale
+      // v0.12.4：變更檢測——server 回應相同即跳過整棵重建。hass 更新（每次
+      // 狀態變化）、60 秒輪詢、事件去抖都走這裡；無檢測時使用者進行中的
+      // 文字選取隨時會被清掉。
+      const raw = JSON.stringify(res);
+      if (raw === this._lastRaw) return;
+      this._lastRaw = raw;
       this._items = (res.items || []).filter((i) => i.type !== "request");
       this._requests = res.items || [];
       this._counts = res.counts || {};
@@ -855,7 +882,7 @@ class UninusAiFeedCard extends HTMLElement {
     if (this.shadowRoot.querySelector("style")) return;
     const st = document.createElement("style");
     st.textContent = `
-:host{display:block;position:relative}
+:host{display:block;position:relative;user-select:text;-webkit-user-select:text}
 .afc{--card-br:rgba(120,140,170,.35);--soft:rgba(120,140,170,.1);position:relative;
   background:var(--card-background-color,#fff);color:var(--primary-text-color,#1c2430);
   border-radius:var(--card-border-radius,12px);box-shadow:var(--card-box-shadow,0 2px 8px rgba(0,0,0,.12));
