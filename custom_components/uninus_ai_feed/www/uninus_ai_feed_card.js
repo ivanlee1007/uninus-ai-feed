@@ -5,7 +5,7 @@
 // （uninus_ai_feed_md.js，dynamic import + 純文字 fallback）、重渲染期間
 // 的焦點/彈窗滾動保存（family 慣例，源自 device-monitor-center v0.8.3/0.8.13）。
 const CARD_TAG = "uninus-ai-feed-card";
-const CARD_VERSION = "0.12.4";
+const CARD_VERSION = "0.12.5";
 const EV = "uninus_ai_feed_event";
 const SEV_LABEL = { critical: "緊急", warning: "警告", info: "資訊" };
 const CAT_LABEL = { irrigation: "灌溉", climate: "環境", device: "設備", pest: "病蟲害", insight: "AI 洞察", system: "系統" };
@@ -121,7 +121,8 @@ class UninusAiFeedCard extends HTMLElement {
       // v0.12.4：變更檢測——server 回應相同即跳過整棵重建。hass 更新（每次
       // 狀態變化）、60 秒輪詢、事件去抖都走這裡；無檢測時使用者進行中的
       // 文字選取隨時會被清掉。
-      const raw = JSON.stringify(res);
+      // server_time 每次呼叫都變——排除在指紋外，否則變更檢測永不命中
+      const raw = JSON.stringify(res, (k, v) => (k === "server_time" ? undefined : v));
       if (raw === this._lastRaw) return;
       this._lastRaw = raw;
       this._items = (res.items || []).filter((i) => i.type !== "request");

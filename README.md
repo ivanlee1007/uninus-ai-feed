@@ -2,6 +2,8 @@
 
 Home Assistant 自訂整合：讓 AI agent（[hermes-ha-addon](https://github.com/WolframRavenwolf/hermes-ha-addon)＋本地端 LLM）隨時把農場診斷與訊息寫入 HA，並經三層觸達使用者——**Lovelace 卡片**（管理面）、**瀏覽器級全域彈層**（任何頁面）、**鈴鐺**（跨重整）。支援已知悉/延後/還原/清除、AI 提議的設備控制（窄白名單＋確認框＋管理員＋按壓重驗證）、**回覆 AI（客制指示）**與**帶入 AI 對話**（多輪長對話 session）。
 
+**v0.12.5**（修復：變更檢測指數紋排除 server_time）：v0.12.4 的 `_refresh` 變更檢測因 WS 回應含每次呼叫都變的 `server_time` 而永不命中（選取仍會被輪詢清掉）；現以 replacer 排除。harness 實測：相同回應跳過重建、選取持續。
+
 **v0.12.4**（修復：滑鼠無法選取訊息文字）：sections 檢視（hui-sections-view）對整個檢視設 `user-select:none`，卡片／對話面板內所有文字因此無法用滑鼠選取；加上卡片列的 click→`_render()` 會在 mouseup 後清掉選取。修復：① `:host` 明示 `user-select:text` 覆寫繼承的 none；② 拖曳（>6px）click filter——選取拖曳不再誤觸展開/POPUP；③ `_refresh` 變更檢測——server 資料相同即跳過重建，選取得以持續。通知彈窗同補選取規則。177 式通過。
 
 **v0.12.3**（鏈結實測收尾：就地更新留史＋回報路徑後援）：.224 全鏈實測確認 request_ai→agent→post_message 封閉鏈已通（請求結案 done、body_md 完整入庫）。兩個懸案結案：probe 訊息＝agent 自身的 transport 測試（非外來程序）；模擬 P-01 訊息＝被 probe 沿用 dedupe_key 就地覆蓋後清除（非刪除 bug——store 從無刪除 active 項目的路徑）。修補兩個缺口：(1) dedupe 就地更新在標題／嚴重性改變時留一筆歷史（原內容可追溯；內容相同的例行重貼不記、避免洗掉有意義歷史）；(2) 回報系統提示詞加入 REST 後援——長中文 payload 經 ha_call_service 的參數傳輸會損壞（JSON 解析錯誤，實測耗費 agent 約 10 分鐘探測），提示詞現在直接指示改用 `$HASS_URL` REST API＋Bearer `$HASS_TOKEN` 呼叫同一服務。177 式通過。

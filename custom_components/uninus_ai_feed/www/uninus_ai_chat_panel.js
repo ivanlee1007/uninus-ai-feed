@@ -19,7 +19,7 @@
 // agent 思考期可達 5s＋，空氣泡會被誤判凍結）。
 // v0.10.0：確認模式細化——提議過期膠囊（已過期、無按鈕）、只提議模式副標。
 const CARD_TAG = "uninus-ai-chat-panel";
-const CARD_VERSION = "0.12.4";
+const CARD_VERSION = "0.12.5";
 const EV_CHAT_DONE = "uninus_ai_feed_chat_done";
 const EV_CHAT_CHUNK = "uninus_ai_feed_chat_chunk";
 const EV_CHAT_CREATED = "uninus_ai_feed_chat_created";  // v0.12.1
@@ -172,7 +172,8 @@ class UninusAiChatPanel extends HTMLElement {
       if (gen !== this._gen) return; // stale
       // v0.12.4：變更檢測——chat_list 回應相同即跳過重建。hass 狀態變化
       // （400ms 去抖刷新）與輪詢否則會不斷清掉進行中的選取。
-      const raw = JSON.stringify(res);
+      // server_time 每次呼叫都變——排除在指紋外，否則變更檢測永不命中
+      const raw = JSON.stringify(res, (k, v) => (k === "server_time" ? undefined : v));
       if (raw === this._lastRaw) return;
       this._lastRaw = raw;
       this._sessions = res.chats || [];
